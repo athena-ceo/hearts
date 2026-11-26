@@ -16,8 +16,8 @@ Working notes for the Python platform. We work directly on `main` (solo project,
 - [ ] A Medley needs no account, while a person in a browser needs an invitation. Decide whether a Medley should
   sign in (a code from the web lobby given to `HC.Sit`), in `backend/hearts/courier.py`.
 - [ ] The NetHub takes 64 machines, 8 from one address, and never drops an idle one, because an emulator that is
-  dropped can't rejoin without a restart. Someone could hold the places. Done would be a way for Medley to rejoin
-  (in Maiko, or a logout-and-restart in `hcourier.lisp`), then an idle limit.
+  dropped can't rejoin without a restart. Someone could hold the places. Done would be a way for Medley to rejoin,
+  then an idle limit. Waiting on the upstream Maiko fix (MEDLEY-ISSUES M12); `tests/run-rejoin.sh` checks it.
 - [ ] The names a Medley gives its offered players ("Expert on Medley") are shown as they are, in English.
 - [ ] Ask the Medley project to ship emulators with NetHub enabled; until then each Medley user builds one
   (`./hearts.sh maiko-nethub`).

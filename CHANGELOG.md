@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 2026-11-26
+
+- **Medley rejoining the hub: waiting on upstream** (docs only). No patched emulator of our own: the fix for
+  MEDLEY-ISSUES M12 is made in Maiko upstream, and the rejoin trial (`tests/run-rejoin.sh`, kept
+  uncommitted) will check it. `HANDOFF.md` and `TODO.md` say so.
+
 ### 2026-11-19
 
 - **Backlog: accounts a person can look after themselves** (docs only). `TODO.md`: an email on each account,
