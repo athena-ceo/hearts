@@ -28,8 +28,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Maiko findings, 2026-11-19:** why `(RESTART.ETHER)` can't rejoin the hub (a Maiko bug,
   MEDLEY-ISSUES M12, one-line fix proved with `tests/run-rejoin.sh` on a patched emulator) and why
   the cmake build crashed (a typo in Maiko's `CMakeLists.txt`, M13). Decided 2026-11-26: we run no
-  patched emulator of our own; the Maiko maintainer fixes M12 upstream, and Harley opens the two
-  Medley issues (texts in `docs/drafts/medley-issues-2026-11-26.md`). `tests/run-rejoin.sh` and
+  patched emulator of our own; M12 is fixed upstream (Interlisp/medley#2821; M13 is #2820, both
+  opened by Harley on 2026-11-27). `tests/run-rejoin.sh` and
   `tests/courier/rejoin.lisp` are kept, not committed (code: Harley's word), to check that fix when
   it lands; then the resident and players' Medleys can call `(RESTART.ETHER)` instead of restarting.
 - **A rule learned:** a field of a record declared in `hcourier.lisp` must be fetched as

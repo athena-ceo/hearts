@@ -6,6 +6,8 @@
 
 ### 2026-11-27
 
+- **The two Maiko bugs are reported upstream** (docs only). MEDLEY-ISSUES M12 is Interlisp/medley#2821 and M13
+  is #2820; the draft texts are removed.
 - **CI: a presence test no longer depends on the machine's speed** (test only).
   `test_a_medley_that_left_one_game_is_not_asked_about_it_from_its_next` left the second game's table closed while
   it played a deal at the first; on a slow runner that took longer than the test's 0.4 s hold, and the house
