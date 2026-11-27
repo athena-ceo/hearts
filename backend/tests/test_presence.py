@@ -196,10 +196,12 @@ def test_a_medley_that_left_one_game_is_not_asked_about_it_from_its_next(house):
     second = table_of(client, client.post("/api/tables", json={"seats": offered_kinds(client), "over_score": 1},
                                           headers={"X-Hearts-Token": other}).json()["id"])
     asked = len([c for c in resident.calls if c[0] in ("pass", "play")])
-    with client.websocket_connect(f"/api/tables/{first.id}/ws?token={token}") as socket:
-        play_until_end_of_deal(socket, 1)
-    with client.websocket_connect(f"/api/tables/{second.id}/ws?token={other}") as socket:
-        assert socket.receive_json()["table"]["seats"][1]["stand_in"] is False
+    # Bea has her table open throughout, so the resident's players stay there however long the first deal takes.
+    with client.websocket_connect(f"/api/tables/{second.id}/ws?token={other}") as bea:
+        assert bea.receive_json()["table"]["seats"][1]["stand_in"] is False
+        with client.websocket_connect(f"/api/tables/{first.id}/ws?token={token}") as socket:
+            play_until_end_of_deal(socket, 1)
+        assert stood_in(second) == [False] * 4
     # The first game's deal was played by stand-ins: the resident was asked only for the second game's passes.
     plays = [c for c in resident.calls if c[0] == "play"]
     assert not plays and len([c for c in resident.calls if c[0] == "pass"]) - asked <= 3

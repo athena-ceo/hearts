@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 2026-11-27
+
+- **CI: a presence test no longer depends on the machine's speed** (test only).
+  `test_a_medley_that_left_one_game_is_not_asked_about_it_from_its_next` left the second game's table closed while
+  it played a deal at the first; on a slow runner that took longer than the test's 0.4 s hold, and the house
+  rightly sent the resident's players home. The second game's player now has her table open throughout.
+
 ### 2026-11-26
 
 - **Medley rejoining the hub: waiting on upstream** (docs only). No patched emulator of our own: the fix for
