@@ -39,6 +39,30 @@ def test_replaying_medley_games_gives_the_same_scores():
     assert len(games) == 200
 
 
+def test_network_chooses_as_it_did_with_numpy():
+    """The network computes in plain Python (it runs in arena programs too): every pass and play the numpy version chose
+    in 20 self-play games, 12,095 decisions, is chosen again."""
+    with gzip.open(FIXTURES / "network_choices.json.gz", "rt") as f:
+        recorded = json.load(f)["choices"]
+    chosen = []
+
+    class Recording(Network):
+        def pass_out(self, view):
+            cards = super().pass_out(view)
+            if view["direction"]:
+                chosen.append(" ".join(cards))
+            return cards
+
+        def play(self, view):
+            card = super().play(view)
+            chosen.append(card)
+            return card
+
+    for seed in range(20):
+        play_game([Recording() for _ in range(4)], Game(seed=seed))
+    assert chosen == recorded
+
+
 def test_network_passes_as_recorded():
     net = Network()
     rows = json.loads((FIXTURES / "network_passes.json").read_text())

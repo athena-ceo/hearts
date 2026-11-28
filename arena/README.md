@@ -1,0 +1,53 @@
+<!-- Copyright (c) 2026 Athena Decision Systems SAS. -->
+
+# Our players at the Hearts Bot Arena
+
+The [Hearts Bot Arena](https://hearts-arena.snowfrog.dev) (Philippe Vaillancourt's) plays bots against each other
+for a rating. A bot there is one WebAssembly program (wasm32-wasip1) that reads the arena's lines on stdin and
+answers on stdout, with no files, no network and no clock, at most 16 MiB, 64 MiB of memory, and its work counted
+in instructions ("fuel"). The plan and the decisions behind this are in
+[docs/design/arena-plan.md](../docs/design/arena-plan.md).
+
+Each of our programs is **CPython for WASI carrying our own player code**, the code the house runs, frozen into
+it with the stdlib modules it imports and the package data it reads (the network's weights, the Expert's rules).
+There is no second copy of any player.
+
+| File | What it is |
+|---|---|
+| `backend/hearts/arena.py` | The translator between the arena's protocol and the six messages of the 1986 protocol; the bot's whole loop. It never chooses a card. |
+| `Dockerfile` | The toolchain: CPython 3.14 built for wasm32-wasip1 with its own `Tools/wasm` script, the WASI SDK, wasmtime, wasm-opt. |
+| `main.c` | The program's entry: CPython started with no files, running the frozen `_arena_main`. |
+| `build.py`, `build.sh` | Build one player: `arena/build.sh expert` → `arena/out/expert.wasm`. |
+| `check.py` | The built programs choose the house players' cards, card for card (needs Docker). |
+| `practice.py` | Practice games through the arena's own runner, against each other and the house bots. |
+
+## Build
+
+```bash
+arena/build.sh expert
+```
+
+The first run builds the `hearts-arena-build` image (CPython from source: large, once). Each program is about
+11.9 MB: the interpreter, 177 Python modules and 0.87 MB of data. Every program carries all four players; only
+the one it plays differs.
+
+## Check and practise
+
+```bash
+.venv/bin/python arena/check.py
+```
+
+```bash
+python3 arena/practice.py --games 25 --rotate expert network conservative ducker
+```
+
+`check.py` plays each player at our own table and again with seat 1 the built program, under wasmtime, and
+requires the same games. `practice.py` fetches the arena's kit into `arena/kit/` (checked against its SHA-256),
+plays through its runner (in Docker on a Mac, since the runner is Linux x86-64), keeps each game in
+`arena/games/`, and prints for each bot its first places, average score, forfeits and the largest share of each
+fuel allowance it used. `--rotate` plays every deal four times, each bot in each seat, as ranked games are.
+
+## Entering
+
+Signing in, uploading and entering are Harley's, on the arena's site (My bots: upload the `.wasm` as a draft, play
+practice tables there, then ENTER). Nothing here holds an arena key.

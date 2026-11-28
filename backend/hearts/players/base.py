@@ -46,6 +46,12 @@ class Player:
     def results(self, scores):
         pass
 
+    def card_for(self, view):
+        """The card to play: Play's answer, or the one legal card, unasked, for a player that doesn't want forced cards."""
+        self.thought = None
+        legal = view["legal"]
+        return legal[0] if len(legal) == 1 and not self.plays_forced_cards else self.play(view)
+
     def decide(self, view):
         """(cards or card, Thought) for any position.  A player with no memory just answers."""
         answer = self.pass_out(view) if view["decision"] == "pass" else self.play(view)
@@ -75,9 +81,7 @@ def play_game(players, game, deals=None):
         while deal.phase == "play":
             seat = deal.to_play
             player = players[seat - 1]
-            view = deal.view(seat)
-            player.thought = None
-            card = view["legal"][0] if len(view["legal"]) == 1 and not player.plays_forced_cards else player.play(view)
+            card = player.card_for(deal.view(seat))
             done_before = len(deal.history)
             game.submit_play(seat, card, player.thought.as_dict() if player.thought else None)
             if len(deal.history) > done_before:

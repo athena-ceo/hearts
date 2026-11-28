@@ -1,14 +1,17 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
 """The knowledge base as it runs in Medley, and the variants of it.  Variants of the rules are .rules files in variants/."""
+import pkgutil
 from pathlib import Path
 
-from rulebook import load
+from rulebook import load, load_text
 
 from ..cardlib import RuleError
 from .vocabulary import POOR_SPADES, VOCABULARY, WEAKEST_SUIT
 
 HERE = Path(__file__).resolve().parent
-RULES_1986 = load(HERE / "expert.rules", VOCABULARY, failure=RuleError)
+# Read as package data, so that it loads inside an arena program too, where there are no files (hearts/arena.py).
+RULES_1986 = load_text(pkgutil.get_data(__package__, "expert.rules").decode(), VOCABULARY, failure=RuleError,
+                       path=HERE / "expert.rules")
 
 # The strategies: which rule class each asks, for passing, and for playing in each mode.
 STRATEGIES = {

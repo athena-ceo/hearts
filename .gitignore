@@ -18,3 +18,7 @@ frontend/dist/
 
 # Editor backups (Emacs)
 *~
+
+# Hearts Bot Arena: the arena's kit and practice games, fetched and played locally (arena/practice.py)
+arena/kit/
+arena/games/

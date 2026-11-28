@@ -106,22 +106,27 @@ class Deal:
 
     def view(self, seat):
         """What this seat may know: the LLM player's request, plus what a person's screen needs."""
-        hand = list(self.hands[seat - 1])
-        view = {"seat": seat, "deal": self.number, "direction": self.direction, "hand": hand,
-                "scores": list(self.totals), "phase": self.phase}
-        if self.phase == "pass" or (self.phase == "done" and not self.history):
-            view.update(decision="pass", passed=list(self.passed[seat - 1]),
-                        legal=list(hand) if not self.passed[seat - 1] else [])
-            return view
-        view.update(decision="play", legal=self.legal(seat) if seat == self.to_play else [],
-                    trick={"leader": self.leader, "cards": list(self.cards)}, hearts_broken=self.broken,
-                    first_trick=not self.history, passed=list(self.passed[seat - 1]),
-                    received=list(self.received[seat - 1]),
-                    history=[{"leader": t["leader"], "cards": list(t["cards"]), "winner": t["winner"]}
-                             for t in self.history],
-                    taken=list(self.taken), to_play=self.to_play)
-        return view
+        i = seat - 1
+        return seat_view(seat, self.number, self.direction, self.totals, self.phase, self.hands[i], self.passed[i],
+                         self.received[i], self.history, self.leader, self.cards, self.broken, self.taken,
+                         self.to_play, self.legal(seat))
 
+
+def seat_view(seat, number, direction, totals, phase, hand, passed, received, history, leader, cards, broken, taken,
+              to_play, legal):
+    """A position as the players read it, from what one seat knows: Deal.view for a seat at our table, and
+    hearts.arena for our seat at someone else's table."""
+    view = {"seat": seat, "deal": number, "direction": direction, "hand": list(hand), "scores": list(totals),
+            "phase": phase}
+    if phase == "pass" or (phase == "done" and not history):
+        view.update(decision="pass", passed=list(passed), legal=list(hand) if not passed else [])
+        return view
+    view.update(decision="play", legal=list(legal) if seat == to_play else [],
+                trick={"leader": leader, "cards": list(cards)}, hearts_broken=broken,
+                first_trick=not history, passed=list(passed), received=list(received),
+                history=[{"leader": t["leader"], "cards": list(t["cards"]), "winner": t["winner"]} for t in history],
+                taken=list(taken), to_play=to_play)
+    return view
 
 def visible_to(event, seat):
     """The event as this seat (None: a spectator) may see it, keeping other hands and passes hidden."""

@@ -6,6 +6,17 @@
 
 ### 2026-11-28
 
+- **Our players as Hearts Bot Arena programs** (hearts-arena.snowfrog.dev). `arena/`: `build.sh <kind>` makes
+  `arena/out/<kind>.wasm`, CPython 3.14 for wasm32-wasip1 with our own player code frozen into it (no second copy of
+  any player), 11.9 MB of the arena's 16 MiB; `check.py` proves the built programs choose the house players' cards
+  (16 games, card for card); `practice.py` plays practice games through the arena's own runner and reports first
+  places, scores, forfeits and fuel. `backend/hearts/arena.py` translates the arena's line protocol into the six
+  messages of the 1986 protocol. On the way: `seat_view` (one function for a seat's position, used by `Deal.view`
+  and the arena seat), `Player.card_for` (the forced-card rule, from `play_game`), the Expert's rules and the
+  network's weights read as package data (`pkgutil.get_data`), and the network computes in plain Python, so the
+  backend no longer depends on numpy: the same card as numpy's on 125,752 positions, 1.3 ms a decision instead of
+  0.03, held by `test_network_chooses_as_it_did_with_numpy` (12,095 recorded choices). Tests: `tests/test_arena.py`.
+  Plan: `docs/design/arena-plan.md`.
 - **Backlog: the Expert plays the end of the game** (docs only). `TODO.md`: shooting the moon and points near 100,
   chosen by who would win the game (Harley, 2026-11-28).
 
