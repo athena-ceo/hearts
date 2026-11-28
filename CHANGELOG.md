@@ -6,6 +6,7 @@
 
 ### 2026-11-28
 
+- **test: can a Medley rejoin the house's hub after a deploy?** `tests/run-rejoin.sh` stops and restarts the house while a Medley is on its hub, and `tests/courier/rejoin.lisp` (the Medley's side) tries `(RESTART.ETHER)` without restarting Medley; results in `out/courier-rejoin.txt`.
 - **ops: instant rollback, and a deploy that clears out old builds** (Harley, 2026-11-28). Before it builds, `deploy prod` tags the images the stack runs as `<image>:rollback`; `./hearts.sh rollback prod` (new) puts them back (`compose up -d --no-build`) — no git, no build — after a yes, then checks health. Once a deploy's health check passes, every image of this stack but the running ones and the rollback is removed (found by Compose's project label, so the shared server's other projects are untouched) and the build cache is capped at `BUILD_CACHE_KEEP` (20 GB), newest kept; `prune-images` (new) does the same on demand. The data stays as the newer build left it. Same mechanism as golden-path's and xcape's scripts; the functions were run against a live stack under this script's shell settings.
 - **Our players as Hearts Bot Arena programs** (hearts-arena.snowfrog.dev). `arena/`: `build.sh <kind>` makes
   `arena/out/<kind>.wasm`, CPython 3.14 for wasm32-wasip1 with our own player code frozen into it (no second copy of
