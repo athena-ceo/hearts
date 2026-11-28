@@ -29,13 +29,13 @@ NETHUB_MAIKO="${NETHUB_MAIKO:-${MEDLEY_DIR:+$(dirname "$MEDLEY_DIR")/maiko-nethu
 environ() {
   ENVIRON="${1:-dev}"
   case "$ENVIRON" in
-    dev)  COMPOSE="docker compose -p hearts-dev -f docker-compose.dev.yml"
+    dev)  COMPOSE="docker compose -p hearts-dev -f docker-compose.dev.yml"; PROJECT="hearts-dev"
           # The resident Medley is only in the server file: locally it runs as its own
           # project, beside the dev stack, and reaches the dev backend's NetHub through
           # this computer.
           export MEDLEY_NETHUB="${MEDLEY_NETHUB:-host.docker.internal:${NETHUB_PORT}:10-00-AA-00-00-10}"
           RESIDENT="docker compose -p hearts-resident -f docker-compose.server.yml" ;;
-    prod) COMPOSE="docker compose -p hearts -f docker-compose.server.yml"
+    prod) COMPOSE="docker compose -p hearts -f docker-compose.server.yml"; PROJECT="hearts"
           RESIDENT="$COMPOSE" ;;
     *) echo "unknown environment: $ENVIRON (use dev|prod)"; exit 1 ;;
   esac
@@ -107,6 +107,68 @@ install_medley_files() {
   echo "HEARTS files copied to $IL_DIR"
 }
 
+# --- Rollback and old builds ------------------------------------------------------------------
+# A deploy rebuilds the images under the same names. Before it does, the images the stack runs
+# are tagged `<image>:rollback` — the build `./hearts.sh rollback prod` goes back to in seconds,
+# with no rebuild. Once the new stack answers its health check, every other image of THIS stack
+# goes and the build cache is cut back to $BUILD_CACHE_KEEP, newest kept (Harley, 2026-11-28,
+# after golden-path's disk filled). Our images are found by the label Compose puts on every
+# image it builds, so the other projects on the shared server are never touched; the build
+# cache is one per host, so its cap trims theirs too — a slower next build, never a broken one.
+# Same mechanism as golden-path.sh and xcape.sh.
+BUILD_CACHE_KEEP="${BUILD_CACHE_KEEP:-20GB}"
+
+stack_image_ids() {  # ids of the images this stack built, one a line
+  docker images -q --no-trunc --filter "label=com.docker.compose.project=$PROJECT" | sort -u
+}
+
+stack_running_images() {  # "<image name> <image id>" of each running container on an image we built
+  local cid name id ours
+  ours="$(stack_image_ids)"
+  for cid in $(docker ps -q --filter "label=com.docker.compose.project=$PROJECT"); do
+    read -r name id < <(docker inspect --format '{{.Config.Image}} {{.Image}}' "$cid")
+    if grep -qx "$id" <<<"$ours"; then echo "${name%%:*} $id"; fi
+  done | sort -u
+}
+
+tag_rollback_images() {  # what runs now becomes the build a rollback goes back to
+  local name id kept=0
+  while read -r name id; do
+    [[ -z "$name" ]] && continue
+    docker tag "$id" "$name:rollback" && kept=$((kept + 1))
+  done < <(stack_running_images)
+  echo "    kept for a rollback: $kept image(s) tagged :rollback"
+}
+
+prune_stack_images() {  # every image of this stack but the running ones and the rollback; cache capped
+  local keep id removed=0
+  keep="$( { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" \
+               | xargs -r docker inspect --format '{{.Image}}';
+             docker images --format '{{.Repository}}:{{.Tag}}' \
+               | { grep ':rollback$' || true; } | xargs -r docker image inspect --format '{{.Id}}'; } | sort -u )"
+  for id in $(stack_image_ids); do
+    if grep -qx "$id" <<<"$keep"; then continue; fi
+    if docker rmi -f "$id" >/dev/null 2>&1; then removed=$((removed + 1)); fi
+  done
+  echo "    old builds of this stack removed: $removed"
+  # -a: any unused entry may go, oldest first, until the cache fits; Docker's sizes are
+  # approximate (shared layers), so the cap is a target.
+  if docker builder prune -a -f --max-used-space "$BUILD_CACHE_KEEP" >/dev/null 2>&1; then
+    echo "    build cache cut back to $BUILD_CACHE_KEEP"
+  else
+    echo "    (could not cut the build cache back)"
+  fi
+}
+
+wait_backend() {  # wait_backend <seconds>: the backend answers its health check
+  local deadline=$(( SECONDS + $1 ))
+  while (( SECONDS < deadline )); do
+    curl -fsS "http://localhost:${BACKEND_PORT}/health" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+
 case "$CMD" in
 
   # --- The Python web platform (and, in prod, everything on the server) -------------------
@@ -149,15 +211,57 @@ case "$CMD" in
     environ "${1:-}"
     [ "$ENVIRON" = "prod" ] || { echo "deploy is for prod; use start for dev"; exit 1; }
     git pull --ff-only
+    echo "==> keeping the running build for a rollback"
+    tag_rollback_images
     $COMPOSE up -d --build --remove-orphans
     echo "==> waiting for health"
-    for i in $(seq 1 30); do
-      if curl -fsS "http://localhost:${BACKEND_PORT}/health" >/dev/null 2>&1; then
-        health; print_urls; exit 0
-      fi
-      sleep 2
-    done
+    if wait_backend 60; then
+      health; print_urls
+      echo "==> removing old builds (the rollback is kept)"
+      prune_stack_images
+      echo "==> deployed. (./hearts.sh rollback prod goes back to the build it replaced.)"
+      exit 0
+    fi
     echo "health check failed"; $COMPOSE logs --tail 50 backend; exit 1 ;;
+  rollback)
+    # Back to the build the last deploy replaced: no git, no build. The data (the SQLite
+    # database, the volumes) stays as the newer build left it.
+    environ "${1:-}"
+    [ "$ENVIRON" = "prod" ] || { echo "rollback is for prod, like deploy: ./hearts.sh rollback prod"; exit 1; }
+    PAIRS=""; SERVICES=""; WHEN=""
+    while read -r NAME ID; do
+      [[ -z "$NAME" ]] && continue
+      BACK="$(docker image inspect --format '{{.Id}}' "$NAME:rollback" 2>/dev/null || true)"
+      [[ -n "$BACK" ]] || { echo "No build kept for a rollback of $NAME: a deploy keeps the one it replaces."; exit 1; }
+      [[ "$BACK" == "$ID" ]] && continue
+      PAIRS+="$NAME "
+      SERVICES+="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' \
+                   "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "ancestor=$ID" | head -n1)") "
+      WHEN="$(docker image inspect --format '{{.Created}}' "$BACK" | cut -c1-16 | tr 'T' ' ')"
+    done < <(stack_running_images)
+    if [[ -z "$PAIRS" ]]; then
+      [[ -n "$(stack_running_images)" ]] || { echo "The prod stack is not running: start it, or deploy."; exit 1; }
+      echo "The prod stack already runs the build kept for a rollback — nothing to do."; exit 0
+    fi
+    echo "==> rollback of prod to the build of $WHEN UTC ($PAIRS)"
+    read -r -p "Roll back? (y/N): " REPLY
+    [[ "$REPLY" =~ ^[yY]$ ]] || { echo "Cancelled."; exit 0; }
+    for NAME in $PAIRS; do docker tag "$NAME:rollback" "$NAME:latest"; done
+    # shellcheck disable=SC2086
+    $COMPOSE up -d --no-build $SERVICES
+    wait_backend 60 || { echo "the rolled-back backend did not answer"; $COMPOSE logs --tail 50 backend; exit 1; }
+    health; print_urls
+    echo "==> rolled back. The checkout still holds the newer code: the next deploy builds it again." ;;
+  prune-images)
+    # Reclaim disk: this stack's old builds (never the running ones or the rollback), every
+    # project's superseded (dangling) builds, build cache beyond $BUILD_CACHE_KEEP. Never
+    # containers, volumes or other projects' tagged images.
+    environ "${1:-}"
+    [[ -n "$(stack_running_images)" ]] || { echo "The $ENVIRON stack is not running: its own images would count as unused. Start it first."; exit 1; }
+    docker system df
+    prune_stack_images
+    docker image prune -f
+    docker system df ;;
 
   # --- The resident Medley (docker-compose.server.yml) -------------------------------------
   resident)
@@ -273,7 +377,11 @@ The Python web platform (in prod: everything on the server)
   smoke | test               smoke tests against the running stack | backend and frontend tests
   invite [dev|prod] [NOTE]   a code and link for one new player
   backup-db [dev|prod]       copy the SQLite database to ./backups
-  deploy prod                on the server: pull, rebuild, restart everything, check health
+  deploy prod                on the server: pull, keep the running build as :rollback, rebuild,
+                             restart everything, check health, remove old builds
+  rollback prod              back to the build the last deploy replaced, in seconds (no rebuild)
+  prune-images [dev|prod]    free disk: this stack's old builds (never the running ones or the
+                             rollback), dangling images, build cache beyond 20GB
 
 The resident Medley (docs/medley-server.md)
   resident [dev|prod]        start the resident Medley (dev: on this computer)
