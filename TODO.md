@@ -27,6 +27,11 @@ Working notes for the Python platform. We work directly on `main` (solo project,
   private; "forgot my password" sends a link, valid once and for a short time, to set a new one; changing one's
   password and email when signed in. Today a forgotten password means a new invitation and a new account. Needs
   a way to send email from the server, and the invitation and sign-up screens to ask for the address (EN/FR).
+- [ ] The Expert plays the end of the game (Harley, 2026-11-28). Where shooting the moon adds 26 to each of the others
+  (the arena's rule; in 1986 a choice), shoot only if no one would pass 100, or if the shooter wins when someone does;
+  do not shoot, and try to stop a shot, when it would put one player over 100 while another still beats the shooter.
+  This is a case of a general strategy: do not let anyone pass 100 when the Expert would not win, even by taking
+  points on purpose or giving them to a chosen player, so the game goes on and the Expert keeps a chance to win.
 - [ ] `rulebook`: its own repository when a second real user appears. Next for the kernel, when something needs them:
   versions and approvals as data, decision tables, showing a rule's text in the Thoughts panel.
 - [ ] Ratings from real play, with bots rated like anyone else.

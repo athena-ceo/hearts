@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 2026-11-28
+
+- **Backlog: the Expert plays the end of the game** (docs only). `TODO.md`: shooting the moon and points near 100,
+  chosen by who would win the game (Harley, 2026-11-28).
+
 ### 2026-11-27
 
 - **The two Maiko bugs are reported upstream** (docs only). MEDLEY-ISSUES M12 is Interlisp/medley#2821 and M13
