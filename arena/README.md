@@ -28,7 +28,8 @@ arena/build.sh expert
 ```
 
 The first run builds the `hearts-arena-build` image (CPython from source: large, once). Each program is about
-11.9 MB: the interpreter, 177 Python modules and 0.87 MB of data. Every program carries all four players; only
+8.8 MB: the interpreter, the 73 Python modules our players load in whole games (traced, not guessed) and
+0.87 MB of data. Every program carries all four players; only
 the one it plays differs.
 
 ## Check and practise

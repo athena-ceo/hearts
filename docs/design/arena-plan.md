@@ -98,8 +98,9 @@ calculation under option A, if the trial keeps it.
 
 Option A works for all three players, so none goes to Rust.
 
-- **Size:** each program is 11.9 MB of the 16 MiB (Python itself 6.5 MB, our code and the stdlib modules it imports
-  5.7 MB, the network's weights and the Expert's rules 0.9 MB).
+- **Size:** each program is 8.8 MB of the 16 MiB (Python itself 6.5 MB, the 73 Python modules our players load in
+  whole games 2.4 MB, the network's weights and the Expert's rules 0.9 MB). The first build packed every module an
+  import statement could reach, 177 of them and 11.9 MB, over the 10 MB a browser upload here allows.
 - **Work:** starting Python and reading the Expert's rules use about a fifth of the start-up allowance. Per decision,
   the Expert uses at most 0.1% of the allowance, the Conservative less, the network about 10%.
 - **Same player as at home:** the built programs, playing seat 1 against our own players, chose the same cards as
@@ -133,3 +134,26 @@ Option A works for all three players, so none goes to Rust.
    Harley's to approve. The 1986 Expert and Conservative stay as they were; only the network is tuned.
    To plan when this phase starts: how self-play training (selfplay/) takes WebAssembly opponents, and the
    scoring setting in 7.
+
+## Philippe's answers, 2026-11-29
+
+- **Ownership:** entered bots remain entirely their authors' property; nobody may copy a module for personal or
+  commercial use without its author's permission (the guide's Entering page, "Your bot and your data").
+- **Other authors' bots for training:** possible, but some would be reluctant. He plans a Discord server for the
+  arena's participants, the place to ask; perhaps later a setting letting an author allow a download for training.
+- **Arena data:** the details of the arena's games can be downloaded through its API and used for training, as
+  others, himself included, do. That is the tuning phase's first source after the house bots (point 8).
+- **Seen on the site:** "your bots never play each other" in rated games; drafts, practice games, stderr and
+  forfeit breakdowns are private to their author.
+
+## Entered, 2026-11-29
+
+Harley signed in and approved the entries. Names and public descriptions, worded so that a reader needs to know
+nothing about this project (Harley, 2026-11-29):
+
+- **Expert1986:** "An expert system from 1986: 97 if-then rules for playing Hearts, originally written in Lisp on
+  Xerox workstations."
+- **HeartsNet:** "A neural network that mastered Hearts only by playing against itself."
+- **Conservative1986:** "A rule-of-thumb Hearts player from 1986, originally written in Lisp."
+
+They took the three slots and started rated games at once; no forfeit in their first 30 games.

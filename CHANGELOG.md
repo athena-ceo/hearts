@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 2026-11-29
+
+- **Arena programs: 8.8 MB instead of 11.9** (`arena/build.py`). The build packs the Python modules our players
+  actually load in whole games, traced under the referee's games, not every module an import statement can reach
+  (73 instead of 177): the first build was over the 10 MB a browser upload takes. `check.py` 16 of 16 the same;
+  12 practice games, no forfeit. The three programs are uploaded to the arena as private drafts, and played a
+  practice game on its server without a forfeit. Entered as Expert1986, HeartsNet and Conservative1986 (Harley,
+  2026-11-29), with descriptions that assume no knowledge of this project.
+
 ### 2026-11-28
 
 - **test: can a Medley rejoin the house's hub after a deploy?** `tests/run-rejoin.sh` stops and restarts the house while a Medley is on its hub, and `tests/courier/rejoin.lisp` (the Medley's side) tries `(RESTART.ETHER)` without restarting Medley; results in `out/courier-rejoin.txt`.

@@ -5,14 +5,13 @@
 
 It runs inside that image, under the image's native CPython, which is the version of the WASI one, so the bytecode it
 freezes is the bytecode the program runs.  The program is CPython for wasm32-wasip1 with every module our player
-imports frozen into it, the stdlib's and ours, and our package data (the network's weights, the Expert's rules) beside
+loads frozen into it, the stdlib's and ours, and our package data (the network's weights, the Expert's rules) beside
 them, because the arena gives a bot no files.  Our modules get a __file__ under /bundle/ and a loader that serves the
 package data from the program, so pkgutil.get_data reads it there as it reads the files at home.
 """
 import _imp
 import argparse
 import marshal
-import modulefinder
 import os
 import subprocess
 import sys
@@ -30,9 +29,7 @@ OURS = ("hearts", "rulebook")
 DATA = ["hearts/players/data/*", "hearts/players/expert/*.rules"]
 # What starting the interpreter imports before _arena_main runs, and isn't frozen into CPython already.
 STARTUP = ["encodings", "encodings.aliases", "encodings.utf_8", "encodings.latin_1", "encodings.ascii"]
-# Imported only where they are absent or unused here: numpy (the network computes in plain Python without it).
-EXCLUDES = ["numpy", "fastapi", "uvicorn", "starlette", "pydantic", "tkinter", "_tkinter", "test", "unittest",
-            "pydoc", "doctest", "pdb", "ssl", "_ssl", "sqlite3", "ctypes", "_ctypes", "zlib", "bz2", "lzma"]
+
 
 BOOTSTRAP = '''\
 import sys
@@ -80,23 +77,42 @@ main({kind!r})
 '''
 
 
-def modules_for(entry_source):
-    """{name: (path, is_package)} of every module the entry imports, ours and the stdlib's, found statically."""
-    entry = OUT / "_entry.py"
-    entry.write_text(entry_source)
-    finder = modulefinder.ModuleFinder(path=[str(BACKEND), str(LIB)], excludes=EXCLUDES)
-    finder.run_script(str(entry))
+TRACE = """\
+import sys
+sys.path[:0] = [{backend!r}, {tests!r}]
+from arena_referee import play_both
+from hearts.players import BOT_KINDS
+kinds = sorted(BOT_KINDS)
+for kind in kinds:
+    for others in ([kind] * 3, [k for k in kinds if k != kind][:3]):
+        play_both([kind] + others, 1)
+import hearts.arena
+for name, module in sorted(sys.modules.items()):
+    path = getattr(module, "__file__", None)
+    if path and path.endswith(".py"):
+        print(name, path, int(hasattr(module, "__path__")))
+"""
+
+
+def modules_for():
+    """{name: (path, is_package)} of every Python module our players load in whole games, each kind at a table of its
+    own kind and at a mixed one, as arena/check.py plays them, plus what starting the interpreter needs.  Traced, not
+    found statically: following every import statement packs in much of the stdlib (email, tarfile, urllib...) for
+    nothing.  Everything loaded counts, what this interpreter loaded before the games too (the program starts with
+    none of it, linecache for one), and the referee's own imports, which cost little."""
+    script = TRACE.format(backend=str(BACKEND), tests=str(BACKEND / "tests"))
+    lines = subprocess.run([sys.executable, "-I", "-S", "-c", script], check=True, capture_output=True, text=True).stdout
     found = {}
-    for name, module in finder.modules.items():
-        path = module.__file__
-        if name == "__main__" or not path or not path.endswith(".py"):
-            continue  # Built into the interpreter, or the entry itself.
-        found[name] = (Path(path), module.__path__ is not None)
+    for line in lines.splitlines():
+        name, path, package = line.split()
+        path = Path(path)
+        if is_ours(name) or path.is_relative_to(LIB):
+            found[name] = (path, package == "1")
     for name in STARTUP:
         path = LIB / (name.replace(".", "/") + ("/__init__.py" if name == "encodings" else ".py"))
         found.setdefault(name, (path, name == "encodings"))
     already = set(_imp._frozen_module_names())
-    return {n: v for n, v in found.items() if n not in already or n.split(".")[0] in OURS}
+    return {n: v for n, v in found.items() if n not in already or is_ours(n)}
 
 
 def is_ours(name):
@@ -150,7 +166,7 @@ def build(kind, name):
     OUT.mkdir(exist_ok=True)
     work = OUT / f"{name}.build"
     work.mkdir(exist_ok=True)
-    found = modules_for(f"import hearts.arena\nimport hearts.players\nmain = {kind!r}\n")
+    found = modules_for()
     ours = {n: (f"/bundle/{p.relative_to(BACKEND)}", pkg) for n, (p, pkg) in found.items() if is_ours(n)}
     bootstrap = BOOTSTRAP.format(ours=ours, kind=kind)
     entries = [(n, code_of(p, n), pkg) for n, (p, pkg) in sorted(found.items())]

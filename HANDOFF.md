@@ -9,21 +9,27 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 
 ---
 
-## In progress (2026-11-28): our players at the Hearts Bot Arena — built, not entered
+## In progress (2026-11-29): our players at the Hearts Bot Arena — entered
 
 - **What:** Philippe Vaillancourt's arena (hearts-arena.snowfrog.dev) rates WebAssembly bots in whole games to 100
   against a mix of opponents, the two things our benchmark notes list as untested. Plan and decisions:
   `docs/design/arena-plan.md`; how to build, check and practise: `arena/README.md`.
 - **Built:** `arena/build.sh <kind>` makes `arena/out/<kind>.wasm` for the Expert, the network, the Conservative
-  (and the Clown): CPython 3.14 for wasm32-wasip1 carrying our own player code, 11.9 MB of the 16 MiB allowed.
+  (and the Clown): CPython 3.14 for wasm32-wasip1 carrying our own player code, 8.8 MB of the 16 MiB allowed.
   `backend/hearts/arena.py` is the one translator from the arena's lines to the 1986 messages.
 - **Proved:** `arena/check.py` (the built programs choose the house players' cards in 16 whole games);
   `backend/tests` 139 (with and without numpy installed), frontend 105; 100 practice games on the arena's runner, no
   forfeit, first places network 67%, Expert 21%, Conservative 7%, ducker 5% (`arena/practice.py`; the plan).
 - **Decided:** Python inside the program rather than a port (Harley, 2026-11-28); the network computes in plain
   Python everywhere, and the backend no longer needs numpy.
-- **Not done, Harley's:** the arena invitation and sign-in, uploading and entering the programs, the names and the
-  public descriptions (plan, questions 2–5). Nothing here holds an arena key.
+- **2026-11-29:** Harley signed in; the three programs are uploaded as private drafts (Expert 1986, Neural
+  network, Conservative 1986; SHA-256 equal to `arena/out`'s) and played one practice game on the arena's server,
+  no forfeit. Entered on 2026-11-29 with Harley's go-ahead, names and descriptions his: **Expert1986** ("An expert
+  system from 1986: 97 if-then rules for playing Hearts, originally written in Lisp on Xerox workstations."),
+  **HeartsNet** ("A neural network that mastered Hearts only by playing against itself."), **Conservative1986** ("A
+  rule-of-thumb Hearts player from 1986, originally written in Lisp."). Rated, "NEW" until about 170 games each;
+  no forfeit in their first 30. A new version means a new draft and ENTER as the next version (rating reset).
+  Nothing here holds an arena key.
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 
