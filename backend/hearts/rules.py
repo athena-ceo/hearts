@@ -26,9 +26,20 @@ def trick_winner(leader, cards):
     return (leader - 1 + best) % 4 + 1
 
 
-def deal_scores(taken):
-    """26 points become -26 for the shooter, and the others keep what they took."""
-    return [-26 if t == 26 else t for t in taken]
+MOON_RULES = ("1986", "adds")
+
+
+def deal_scores(taken, moon="1986"):
+    """A deal's scores from the points each seat took.  Shooting the moon (all 26): by the 1986 rule, Deal.SetScore,
+    the shooter scores -26 and the others keep what they took (nothing); by "adds", the rule of most tables and of the
+    Hearts Bot Arena, the shooter scores 0 and each of the others 26 (Harley, 2026-11-28: a scoring variant)."""
+    if moon not in MOON_RULES:
+        raise ValueError(f"unknown moon rule {moon!r}")
+    if 26 not in taken:
+        return list(taken)
+    if moon == "1986":
+        return [-26 if t == 26 else t for t in taken]
+    return [0 if t == 26 else 26 for t in taken]
 
 
 def pass_target(seat, direction):

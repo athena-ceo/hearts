@@ -30,6 +30,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   rule-of-thumb Hearts player from 1986, originally written in Lisp."). Rated, "NEW" until about 170 games each;
   no forfeit in their first 30. A new version means a new draft and ENTER as the next version (rating reset).
   Nothing here holds an arena key.
+- **Watching them:** `python3 arena/collect.py` then `.venv/bin/python arena/report.py` (see `arena/README.md`);
+  the collected games stay local, in `arena/data/`.
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 

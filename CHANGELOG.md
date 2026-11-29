@@ -6,6 +6,14 @@
 
 ### 2026-11-29
 
+- **Watching our bots at the arena.** `arena/collect.py` collects the arena's public game records into
+  `arena/data/` (git-ignored): every new game of our bots, and with `--all` the arena's other games, oldest first,
+  resuming where it stopped. `arena/report.py` reports, for each of our bots, first places, average place and score,
+  where its points come from (queen, hearts, others' moons), its moons, how its games end, and each opponent.
+  `backend/hearts/arena_record.py` reads a record in our terms and checks every trick's winner and every hand's score
+  against the arena's (93 games so far). `deal_scores` takes the moon rule as a setting, `moon="1986"` (the default)
+  or `"adds"` (the arena's: 26 to each of the others), per Harley's decision of 2026-11-28; the house's games still
+  score the 1986 way. Tests: `tests/test_arena_record.py`, on two real games.
 - **Arena programs: 8.8 MB instead of 11.9** (`arena/build.py`). The build packs the Python modules our players
   actually load in whole games, traced under the referee's games, not every module an import statement can reach
   (73 instead of 177): the first build was over the 10 MB a browser upload takes. `check.py` 16 of 16 the same;

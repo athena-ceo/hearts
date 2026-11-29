@@ -157,3 +157,10 @@ nothing about this project (Harley, 2026-11-29):
 - **Conservative1986:** "A rule-of-thumb Hearts player from 1986, originally written in Lisp."
 
 They took the three slots and started rated games at once; no forfeit in their first 30 games.
+
+## Collecting the arena's games, 2026-11-29
+
+`arena/collect.py` and `arena/report.py` (Harley asked for them on 2026-11-29). They gather the material for point 8:
+our bots' games show where each loses, and the arena's other games show the strategies HeartsNet will meet. The
+moon rule of point 7 is now a setting of the engine's scoring (`deal_scores`), used so far only to read the arena's
+games; the house's tables still score the 1986 way.

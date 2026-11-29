@@ -20,6 +20,9 @@ There is no second copy of any player.
 | `build.py`, `build.sh` | Build one player: `arena/build.sh expert` → `arena/out/expert.wasm`. |
 | `check.py` | The built programs choose the house players' cards, card for card (needs Docker). |
 | `practice.py` | Practice games through the arena's own runner, against each other and the house bots. |
+| `collect.py` | Collects the arena's public game records into `arena/data/` (not in git): our bots' games, and with `--all` the others'. |
+| `report.py` | How our bots do there: first places, where their points come from, moons, game ends, each opponent. |
+| `backend/hearts/arena_record.py` | Reads a game record in our own terms, each trick and score checked against the arena's. |
 
 ## Build
 
@@ -47,6 +50,22 @@ requires the same games. `practice.py` fetches the arena's kit into `arena/kit/`
 plays through its runner (in Docker on a Mac, since the runner is Linux x86-64), keeps each game in
 `arena/games/`, and prints for each bot its first places, average score, forfeits and the largest share of each
 fuel allowance it used. `--rotate` plays every deal four times, each bot in each seat, as ranked games are.
+
+## Watching our bots there
+
+```bash
+python3 arena/collect.py
+```
+
+```bash
+.venv/bin/python arena/report.py
+```
+
+`collect.py` fetches every game our bots (the bots of `--owner`, Harley's by default) have played since the last
+run, one file each under `arena/data/games/`; `--all --max N` also fetches the arena's other games, oldest first,
+remembering where it stopped. The arena allows its game records to be used for training (Philippe, 2026-11-29).
+`report.py` reads them all through `hearts/arena_record.py`, which rebuilds every trick and checks each trick's winner
+and each hand's score against the arena's.
 
 ## Entering
 
