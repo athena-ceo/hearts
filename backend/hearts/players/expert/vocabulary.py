@@ -4,13 +4,15 @@
 
 To see it all as a rule author does:  python -m rulebook phrases --vocabulary hearts.players.expert.vocabulary:VOCABULARY
 """
+from hearts.cards import PASS_OFFSET, RANK_OF
 from rulebook import Vocabulary
 
 from ..cardlib import (QUEEN, bridge_points, cards_between, cards_of_suit, cards_of_suits, create_card, eliminate_suit,
                        eliminate_suits, high_spades, higher, intersection, ldifference, lower, max_card, min_card,
-                       point_cards, remove_card, shortest_suit)
+                       point_cards, remove_card, shortest_suit, RuleError)
 
 POOR_SPADES, WEAKEST_SUIT = "Poor Spades Protection", "WeakestSuit"
+WHERE = {0: "My", 1: "Left", 2: "Across", 3: "Right"}  # PlayerLoc, by how many seats on from me.
 
 v = VOCABULARY = Vocabulary()
 v.type("rank", phrases=False)
@@ -26,7 +28,8 @@ v.type("opponent")
 
 for word, suit in (("clubs", "C"), ("diamonds", "D"), ("hearts", "H"), ("spades", "S")):
     v.constant(word, suit, "suit")
-for word, strategy in (("minimizing", "Minimizing"), ("shooting", "Shooting"), ("eclipsing", "Eclipsing")):
+for word, strategy in (("minimizing", "Minimizing"), ("shooting", "Shooting"), ("eclipsing", "Eclipsing"),
+                       ("shortening", "Shortening")):
     v.constant(word, strategy, "strategy")
 for word, rank in (("jack", "J"), ("king", "K"), ("ace", "A")):
     v.constant(word, rank, "rank")
@@ -123,6 +126,122 @@ v.term("the void suits of hearty non-shooters", "suits", lambda me: me.hearty_no
 v.term("the void suits of hearty opponents", "suits", lambda me: me.hearty_opponent_void_suits())
 v.term("the last card played by {opponent}", "card", lambda me, op: op.last_card_played())
 v.test("{opponent} is suspected of shooting", lambda me, op: me.suspects(op))
+
+# ---- the game score (Expert v2; the 1986 rules never read it)
+#
+# A score is the game's before this deal; a total is the score plus the points taken this deal, the score if the deal
+# ended now (before counting a moon).  "The others" are the three opponents.
+
+def _where(me, op):
+    return WHERE[(op.seat - me.seat) % 4]
+
+
+def _total(me, where):
+    return me.scores[where] + me.history.points[where]
+
+
+def _opponents(me):
+    return (me.left, me.across, me.right)
+
+
+def _taking(me):
+    """The seat that wins the trick on the table as it stands, or the finished trick's winner."""
+    trick = me.current_trick
+    if trick is None or not trick.cards:
+        return None
+    if trick.winner is not None:
+        return trick.winner
+    suit = trick.lead_suit
+    best = max((i for i, c in enumerate(trick.cards) if c[0] == suit), key=lambda i: RANK_OF[trick.cards[i]])
+    return (trick.leader - 1 + best) % 4 + 1
+
+
+def _opponent_taking(me):
+    seat = _taking(me)
+    return None if seat in (None, me.seat) else me.get_opponent(seat)
+
+
+def _points_still_out(me):
+    trick = me.current_trick
+    on_table = trick.points() if trick is not None and trick.winner is None else 0
+    return 26 - sum(me.history.points.values()) - on_table
+
+
+def _only_opponent_with_points(me):
+    holders = [op for op in _opponents(me) if me.history.points[_where(me, op)] > 0]
+    return holders[0] if len(holders) == 1 else None
+
+
+def _receiver(me):
+    return me.get_opponent((me.seat - 1 + PASS_OFFSET[me.pass_dir]) % 4 + 1) if me.pass_dir else None
+
+
+v.term("my score", "number", lambda me: me.scores["My"])
+v.term("the score of {opponent}", "number", lambda me, op: me.scores[_where(me, op)])
+v.term("the points {opponent} has taken", "number", lambda me, op: me.history.points[_where(me, op)])
+v.term("my total", "number", lambda me: _total(me, "My"))
+v.term("the total of {opponent}", "number", lambda me, op: _total(me, _where(me, op)))
+v.term("the lowest score of the others", "number", lambda me: min(me.scores[_where(me, op)] for op in _opponents(me)))
+v.term("the highest score of the others", "number", lambda me: max(me.scores[_where(me, op)] for op in _opponents(me)))
+v.term("the lowest total of the others", "number", lambda me: min(_total(me, _where(me, op)) for op in _opponents(me)))
+v.term("the highest total of the others", "number",
+       lambda me: max(_total(me, _where(me, op)) for op in _opponents(me)))
+v.term("the leader", "opponent", lambda me: min(_opponents(me), key=lambda op: _total(me, _where(me, op))))
+v.term("the opponent nearest the end", "opponent",
+       lambda me: max(_opponents(me), key=lambda op: _total(me, _where(me, op))))
+v.term("the points still out", "number", _points_still_out)
+v.term("the opponent taking the trick", "opponent", _opponent_taking)
+v.test("i am taking the trick", lambda me: _taking(me) == me.seat)
+v.term("the only opponent with points", "opponent", _only_opponent_with_points)
+v.term("the receiver of my pass", "opponent", _receiver)
+
+# ---- what the Expert knows of the opponents' hands, and where a card's points probably go (Expert v2, knowledge.py)
+
+def _estimated(me, card):
+    if card not in me.legals:
+        raise RuleError(f"no estimate for {card}, which isn't a legal card")
+    return me.estimate()
+
+
+def _points_to(me, op, card):
+    return _estimated(me, card).points[card][me.knowledge().index(op)]
+
+
+def _risk(me, card):
+    return _estimated(me, card).risk[card]
+
+
+def _most_to(me, cards, op):
+    """The card sending the most points to this opponent; ties to the fewest for me, then the lowest card."""
+    if not cards:
+        return None
+    estimate = me.estimate()
+    o = me.knowledge().index(op)
+    return max(cards, key=lambda c: (estimate.points[c][o], -estimate.mine[c], -RANK_OF[c], c))
+
+
+def _least_risk(me, cards):
+    if not cards:
+        return None
+    estimate = me.estimate()
+    return min(cards, key=lambda c: (estimate.risk[c], estimate.mine[c], RANK_OF[c], c))
+
+
+v.term("the points {opponent} can expect if i play {card}", "number", _points_to)
+v.term("the points i can expect if i play {card}", "number", lambda me, card: _estimated(me, card).mine[card])
+v.term("the chance that {opponent} takes the trick if i play {card}", "number",
+       lambda me, op, card: _estimated(me, card).takes[card][me.knowledge().index(op)])
+v.term("the risk of putting an opponent over the end if i play {card}", "number", _risk)
+v.term("{cards} whose risk of putting an opponent over the end is below {number}", "cards",
+       lambda me, cards, limit: [c for c in cards if _risk(me, c) < limit])
+v.term("the card among {cards} that sends the most points to {opponent}", "card", _most_to)
+v.term("{cards} that give me the fewest points", "cards",
+       lambda me, cards: (lambda e: [c for c in cards if e.mine[c] <= min(e.mine[x] for x in cards) + 0.25])(
+           me.estimate()) if cards else [])
+v.term("the card among {cards} with the least risk of putting an opponent over the end", "card", _least_risk)
+v.test("{opponent} is void in {suit}", lambda me, op, suit: me.knowledge().void(op, suit))
+v.test("{opponent} may hold {card}", lambda me, op, card: me.knowledge().may_hold(op, card))
+v.test("{opponent} surely holds {card}", lambda me, op, card: me.knowledge().surely_holds(op, card))
 
 # ---- conclusions
 

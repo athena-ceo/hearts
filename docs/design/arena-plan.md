@@ -164,3 +164,21 @@ They took the three slots and started rated games at once; no forfeit in their f
 our bots' games show where each loses, and the arena's other games show the strategies HeartsNet will meet. The
 moon rule of point 7 is now a setting of the engine's scoring (`deal_scores`), used so far only to read the arena's
 games; the house's tables still score the 1986 way.
+
+## HeartsNet under the arena's conditions (Harley, 2026-11-29: "maybe retrain HeartsNet with this new rule and the new conditions")
+
+Not planned in detail yet. What it involves, from what exists:
+
+- **The network can't see the game score.** Its 512 inputs describe the hand only. Playing for first place in a game
+  to 100 needs the scores (each player's, and the distance to 100) among its inputs: a new input layer, so a new
+  network trained from the start or from the current one with the new inputs added.
+- **The training rewards points per hand.** `selfplay/` plays single deals with every score at zero and rewards the
+  margin over the others' average. The new objective is winning whole games to 100 under the arena's rules (the moon
+  adding 26 to the others, the end at 100): whole-game episodes and a reward for first place.
+- **Its own copy of the rules.** `selfplay/hearts_sim.py` has its own legal cards, trick winner and scoring, a second
+  implementation the TODO already plans to retire ("Move bench/ and selfplay/ experiments onto the Python engine").
+  Retraining under the new conditions is the moment to do it, so the moon and end-of-game settings exist once.
+- **Opponents:** the arena's house bots (their programs are in the kit), the Expert v2 once it exists, the arena's
+  public games (point 8), and past versions of itself.
+
+Size: large. No money: training runs on this Mac.

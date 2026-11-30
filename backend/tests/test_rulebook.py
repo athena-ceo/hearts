@@ -177,6 +177,23 @@ def test_a_line_with_two_readings_is_refused_until_parentheses_settle_it():
     assert Session(settled, Desk()).first("c", "Decision")[1] == "refused"
 
 
+def test_numbers_add_and_subtract_and_a_chain_needs_parentheses():
+    text = """
+class loan.review: what to do
+
+rule margin in loan.review weight 1
+  reason "Little left."
+  when (the income of the applicant minus the debts of the applicant) plus 5 is below 20
+  then refuse the application
+"""
+    rules = load_text(text, vocabulary())
+    assert Session(rules, Desk(income=30, debts=16)).first("loan.review", "Decision")[1] == "refused"
+    assert Session(rules, Desk(income=30, debts=10)).first("loan.review", "Decision")[1] is None
+    with pytest.raises(RuleFileError, match="parentheses"):
+        load_text(text.replace("(the income of the applicant minus the debts of the applicant) plus 5",
+                               "the income of the applicant minus the debts of the applicant plus 5"), vocabulary())
+
+
 def test_and_and_or_must_not_be_mixed_without_parentheses():
     mixed = CLASSES + "rule r in c weight 1\n  when 1 is 1 and 1 is 2 or 1 is 1\n  then refuse the application\n"
     assert "how `and` and `or` group" in errors_in(mixed)

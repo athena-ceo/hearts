@@ -60,6 +60,8 @@ class Vocabulary:
         self.test(f"{{{NUMBER}}} is below {{{NUMBER}}}", lambda _, a, b: a < b)
         self.test(f"{{{NUMBER}}} is at least {{{NUMBER}}}", lambda _, a, b: a >= b)
         self.test(f"{{{NUMBER}}} is at most {{{NUMBER}}}", lambda _, a, b: a <= b)
+        self.term(f"{{{NUMBER}}} plus {{{NUMBER}}}", NUMBER, lambda _, a, b: a + b)
+        self.term(f"{{{NUMBER}}} minus {{{NUMBER}}}", NUMBER, lambda _, a, b: a - b)
 
     def type(self, name, element=None, parents=(), phrases=True):
         """A type, with the phrases every type has.  A list type (`element`, the type of what's in it) also has those

@@ -3,6 +3,7 @@
 
     python3 arena/collect.py                      # every new game our bots played (the bots of --owner)
     python3 arena/collect.py --all --max 2000     # also the arena's other games, oldest first, from where it stopped
+    python3 arena/collect.py --bot Ava --max 3000 # also another bot's newest games
 
 Each game is one file, arena/data/games/<thousands>/<id>.json.gz: the game's record with its replay (the shape of
 an item of GET /api/games/export), as backend/hearts/arena_record.py reads it.  A game already collected isn't
@@ -71,10 +72,11 @@ def our_bots(owner):
     return [b["bot"] for b in page.get("active", []) + page.get("retired", [])]
 
 
-def collect_bot(bot):
-    """Every game of this bot not collected yet: its listing, newest first, then each game and its replay."""
+def collect_bot(bot, most=None):
+    """Every game of this bot not collected yet, or the `most` newest of them: its listing, newest first, then each
+    game and its replay."""
     new, page = 0, 1
-    while True:
+    while most is None or new < most:
         listing = get(f"/bots/{urllib.parse.quote(bot)}?page={page}")["games"]
         for item in listing["items"]:
             game_id = item["gameId"]
@@ -84,9 +86,12 @@ def collect_bot(bot):
             record["replay"] = get(f"/games/{game_id}/replay")
             keep(record)
             new += 1
+            if new == most:
+                return new
         if page >= listing.get("pages", 1):
             return new
         page += 1
+    return new
 
 
 def collect_all(most):
@@ -110,11 +115,15 @@ def collect_all(most):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--owner", default="Harley", help="whose bots' games to collect (default: Harley)")
+    parser.add_argument("--bot", action="append", default=[],
+                        help="also this bot's games, newest first, at most --max new ones (repeatable)")
     parser.add_argument("--all", action="store_true", help="also the arena's other games, oldest first")
-    parser.add_argument("--max", type=int, default=1000, help="with --all, at most this many games in this run")
+    parser.add_argument("--max", type=int, default=1000, help="with --bot or --all, at most this many new games in this run")
     args = parser.parse_args()
     for bot in our_bots(args.owner):
         print(f"{bot}: {collect_bot(bot)} new games")
+    for bot in args.bot:
+        print(f"{bot}: {collect_bot(bot, args.max)} new games")
     if args.all:
         print(f"the arena: {collect_all(args.max)} new games")
     print(f"{sum(1 for _ in GAMES.glob('*/*.json.gz'))} games in {DATA.relative_to(DATA.parent.parent)}")

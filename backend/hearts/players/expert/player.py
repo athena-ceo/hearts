@@ -6,12 +6,13 @@ from rulebook import Session
 
 from ..base import Player, Thought
 from ..cardlib import Hand, QUEEN, RuleError, Trick
+from .knowledge import Estimate, Knowledge
 from .memory import History, OpponentModel, float32
 from .rulebase import POOR_SPADES, RULES_1986, STRATEGIES, WEAKEST_SUIT
+from .vocabulary import WHERE as _WHERE
 
 _LOCATIONS = ("Left", "Right", "Across")  # EP.GiveHand and EP.Trick go through the opponents in this order.
 _OFFSET = {"Left": 1, "Across": 2, "Right": 3}
-_WHERE = {0: "My", 1: "Left", 2: "Across", 3: "Right"}  # PlayerLoc, by how many seats on from me.
 
 
 class Expert(Player):
@@ -42,6 +43,9 @@ class Expert(Player):
         self.pass_in_cards = None
         self.pass_in_from = None
         self._has_passed = False
+        self.scores = dict.fromkeys(_WHERE.values(), 0)  # The game score before this deal, by location; v2 reads it.
+        self.hearts_broken = self.first_trick = False
+        self._knowledge = self._estimate = None
 
     def _fired(self, rule, frame):
         self.trace.append(rule.name)
@@ -108,18 +112,20 @@ class Expert(Player):
         self._has_passed = True
         self.thought = None
         self.strategy = None
+        if view.get("scores"):
+            self.scores = {_WHERE[(seat - self.seat) % 4]: score for seat, score in enumerate(view["scores"], 1)}
+        self.pass_dir = view["direction"]
         _, self.strategy = self.session.first("initial.evaluation", "Strategy")
         self.number_of_pass_cards = 0
-        self.pass_dir = view["direction"]
         self.pass_cards = []
         if not self.pass_dir:
             return []
-        rule_class = STRATEGIES[self.strategy]["pass"]
-        if self.strategy == "Minimizing":
+        rule_classes = STRATEGIES[self.strategy]["pass"]
+        if "minimizing.passout" in rule_classes:
             self.session.forget(POOR_SPADES)
         fired = []
         while self.number_of_pass_cards != 3:  # EP.MinPass and EP.ShootPass.
-            rule, _ = self.session.first(rule_class, "More Cards Selected")
+            rule, _ = self._first(rule_classes, "More Cards Selected")
             fired.append(rule.name)
         cards = list(self.pass_cards)
         self._passed_to_opponent(cards)
@@ -151,6 +157,8 @@ class Expert(Player):
 
     def _choose(self, leader, trick_cards, hearts_broken, first_trick):
         self.legals = self.hand.legal(trick_cards, hearts_broken, first_trick)
+        self.hearts_broken, self.first_trick = hearts_broken, first_trick
+        self._knowledge = self._estimate = None
         if trick_cards:
             mode = "FollowSuit" if trick_cards[0][0] == self.legals[0][0] else "Dump"
         else:
@@ -159,7 +167,29 @@ class Expert(Player):
         self.trick_number += 1
         if self.strategy == "Shooting":
             self.session.forget(WEAKEST_SUIT)
-        return self.session.first(STRATEGIES[self.strategy][mode], "PlayCard")
+        return self._first(STRATEGIES[self.strategy][mode], "PlayCard")
+
+    def knowledge(self):
+        """What is certain about the opponents' hands, worked out once per decision (Expert v2)."""
+        if self._knowledge is None:
+            self._knowledge = Knowledge(self)
+        return self._knowledge
+
+    def estimate(self):
+        """Where each legal card's points probably go, worked out once per decision (Expert v2)."""
+        if self._estimate is None:
+            parameters = self.rules.parameters
+            self._estimate = Estimate(self, self.legals, int(parameters.get("SampledDeals", 40)),
+                                      parameters.get("GameEnd", 100))
+        return self._estimate
+
+    def _first(self, rule_classes, goal):
+        """The first rule to fire in the first of these classes that has one: a v2 strategy's own, then Minimizing's."""
+        for rule_class in rule_classes:
+            rule, value = self.session.first(rule_class, goal)
+            if rule:
+                return rule, value
+        return None, None
 
     def trick(self, trick):
         """EP.Trick, with EP.UpdateModel for each opponent."""
@@ -193,7 +223,7 @@ class Expert(Player):
         the ones actually passed.  Everything a rule reads rebuilds, so this gives what the Expert that played the game
         gave.  Its slots either reset each deal or come from the hand, the pass and the tricks, and that includes the
         opponent models and certainties, which depend only on the finished tricks.  Nothing read from earlier deals
-        survives: the totals are never consulted, and Shooter is only read while Eclipsing, after being set this deal.
+        survives but the game score, which the view gives (v2's rules read it), and Shooter is only read while Eclipsing, after being set this deal.
         """
         replay = Expert(self.name, self.rules)
         seat = view["seat"]
@@ -208,7 +238,7 @@ class Expert(Player):
         passed, received = view["passed"], view["received"]
         dealt = [c for c in view["hand"] + mine + passed if c not in received]
         replay.give_hand(dealt, seat)
-        replay.pass_out({"direction": view["direction"]})
+        replay.pass_out({"direction": view["direction"], "scores": view.get("scores")})
         if view["direction"]:
             replay.hand = Hand([c for c in dealt if c not in passed])
             replay.pass_cards = list(passed)

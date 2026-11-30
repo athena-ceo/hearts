@@ -13,11 +13,22 @@ HERE = Path(__file__).resolve().parent
 RULES_1986 = load_text(pkgutil.get_data(__package__, "expert.rules").decode(), VOCABULARY, failure=RuleError,
                        path=HERE / "expert.rules")
 
-# The strategies: which rule class each asks, for passing, and for playing in each mode.
+# Expert v2 (Harley, 2026-11-29): the 1986 rules with marked changes, and two new strategies for the end of the game.
+RULES_V2 = load_text(pkgutil.get_data(__package__, "expert-v2.rules").decode(), VOCABULARY, failure=RuleError,
+                     path=HERE / "expert-v2.rules")
+
+# The strategies: the rule classes each asks, in order, for passing and for playing in each mode.  The 1986 strategies
+# have one class each.  Expert v2's Shortening has its own rules first and the Minimizing rules after them, so it holds
+# only what differs from Minimizing; the 1986 rules never adopt it.
+_MINIMIZING = {"pass": ("minimizing.passout",), "Lead": ("lead.play",), "FollowSuit": ("follow.play",),
+               "Dump": ("dump.play",)}
 STRATEGIES = {
-    "Minimizing": {"pass": "minimizing.passout", "Lead": "lead.play", "FollowSuit": "follow.play", "Dump": "dump.play"},
-    "Shooting": {"pass": "shooting.passout", "Lead": "shoot.lead", "FollowSuit": "shoot.follow", "Dump": "shoot.dump"},
-    "Eclipsing": {"Lead": "eclipse.lead", "FollowSuit": "eclipse.follow", "Dump": "eclipse.dump"},
+    "Minimizing": _MINIMIZING,
+    "Shooting": {"pass": ("shooting.passout",), "Lead": ("shoot.lead",), "FollowSuit": ("shoot.follow",),
+                 "Dump": ("shoot.dump",)},
+    "Eclipsing": {"Lead": ("eclipse.lead",), "FollowSuit": ("eclipse.follow",), "Dump": ("eclipse.dump",)},
+    "Shortening": {mode: (f"shorten.{name}",) + _MINIMIZING[mode]
+                   for mode, name in (("pass", "pass"), ("Lead", "lead"), ("FollowSuit", "follow"), ("Dump", "dump"))},
 }
 
 
@@ -29,4 +40,4 @@ def variant(name_or_path):
     return load(path, VOCABULARY, RULES_1986)
 
 
-__all__ = ["POOR_SPADES", "RULES_1986", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant"]
+__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant"]

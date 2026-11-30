@@ -11,6 +11,11 @@ from .cards import DECK, DIRECTIONS, points
 from .rules import deal_scores, legal_cards, pass_target, trick_winner
 
 
+# How a game is scored and ended: the 1986 rules (the shooter scores -26; the game ends past 100), or the Hearts Bot
+# Arena's std-1 (the others score 26; the game ends at 100, when the lowest total is unique).
+RULES = {"1986": {"moon": "1986", "end": "past"}, "std-1": {"moon": "adds", "end": "reaches"}}
+
+
 class IllegalMove(ValueError):
     pass
 
@@ -18,8 +23,9 @@ class IllegalMove(ValueError):
 class Deal:
     """One deal.  phase is "pass", "play" or "done"."""
 
-    def __init__(self, hands, direction, number=1, totals=(0, 0, 0, 0)):
+    def __init__(self, hands, direction, number=1, totals=(0, 0, 0, 0), moon="1986"):
         self.number = number
+        self.moon = moon
         self.direction = direction
         self.totals = list(totals)
         self.dealt = [list(h) for h in hands]
@@ -100,7 +106,7 @@ class Deal:
             self.leader = winner
             self.cards = []
             if len(self.history) == 13:
-                self.scores = deal_scores(self.taken)
+                self.scores = deal_scores(self.taken, self.moon)
                 self.phase = "done"
                 self.events.append({"type": "deal_end", "number": self.number, "scores": self.scores})
 
@@ -145,12 +151,18 @@ def visible_to(event, seat):
 class Game:
     """Deals until someone goes over over_score, as Game.Winner has it: exactly 100 plays on.  Winners are the seats with
     the lowest total, not the 1986 list, which also collected every seat that was the lowest so far.  Seeded, so a game
-    is reproducible from its seed and moves."""
+    is reproducible from its seed and moves.
 
-    def __init__(self, seed=None, over_score=100, deals=None):
+    `rules` "std-1" plays as the Hearts Bot Arena does instead: a moon adds 26 to each of the others, and the game ends
+    after the deal in which someone reaches over_score, if the lowest total is then unique; otherwise it goes on."""
+
+    def __init__(self, seed=None, over_score=100, deals=None, rules="1986"):
         self.seed = seed
         self.rng = random.Random(seed)
         self.over_score = over_score
+        if rules not in RULES:
+            raise ValueError(f"unknown rules {rules!r}")
+        self.rules = rules
         self.fixed = iter(deals) if deals is not None else None  # (hands, direction) pairs, for benchmarks.
         self.totals = [0, 0, 0, 0]
         self.number = 0
@@ -170,7 +182,7 @@ class Game:
             self.rng.shuffle(deck)
             hands = [deck[i * 13:(i + 1) * 13] for i in range(4)]
             direction = DIRECTIONS[(self.number - 1) % 4]
-        self.deal = Deal(hands, direction, self.number, self.totals)
+        self.deal = Deal(hands, direction, self.number, self.totals, RULES[self.rules]["moon"])
         self._sync()
         return self.deal
 
@@ -188,7 +200,7 @@ class Game:
             end = {"type": "totals", "totals": list(self.totals)}
             self.events.append(end)
             new = new + [end]
-            if max(self.totals) > self.over_score:
+            if self._over():
                 self.finished = True
                 low = min(self.totals)
                 done = {"type": "game_end", "totals": list(self.totals),
@@ -196,6 +208,12 @@ class Game:
                 self.events.append(done)
                 new.append(done)
         return new
+
+    def _over(self):
+        if RULES[self.rules]["end"] == "past":
+            return max(self.totals) > self.over_score
+        low = min(self.totals)
+        return max(self.totals) >= self.over_score and self.totals.count(low) == 1
 
     def submit_pass(self, seat, cards):
         self.deal.submit_pass(seat, cards)

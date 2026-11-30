@@ -1,0 +1,68 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+"""Which of two players wins more games to 100 under the Hearts Bot Arena's rules, on our own engine.
+
+    .venv/bin/python arena/compare.py expert expert-v2 --games 500 --against network conservative expert
+
+Each player in turn sits at a table with the same three opponents, on the same deals, once in each of the four seats,
+as the arena's ranked games are played: --games deals sets, so four times as many games for each player.  It counts
+first places (the only thing the arena's rating counts), average place and average final score.  Games use
+Game(rules="std-1"): a moon adds 26 to each of the others, and the game ends at 100 with a unique lowest total.
+"""
+import argparse
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+from hearts.game import Game  # noqa: E402
+from hearts.players import make_bot  # noqa: E402
+from hearts.players.base import play_game  # noqa: E402
+
+
+def place(totals, seat, winners):
+    if seat in winners:
+        return 1
+    return 1 + sum(1 for s in range(1, 5) if s != seat and (s in winners or totals[s - 1] < totals[seat - 1]))
+
+
+def one(job):
+    """(player, seed, seat): the player's place and final score in that game."""
+    kind, others, seed, seat = job
+    kinds = list(others)
+    kinds.insert(seat - 1, kind)
+    players = [make_bot(k, seed=seed * 4 + i) for i, k in enumerate(kinds)]
+    game = play_game(players, Game(seed=seed, rules="std-1"))
+    end = game.events[-1]
+    return kind, place(end["totals"], seat, end["winners"]), end["totals"][seat - 1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("players", nargs=2)
+    parser.add_argument("--against", nargs=3, default=["network", "conservative", "expert"])
+    parser.add_argument("--games", type=int, default=200, help="deal sets; each player plays 4 games on each")
+    parser.add_argument("--first-seed", type=int, default=1)
+    args = parser.parse_args()
+    jobs = [(kind, tuple(args.against), seed, seat) for seed in range(args.first_seed, args.first_seed + args.games)
+            for seat in range(1, 5) for kind in args.players]
+    with Pool() as pool:
+        results = pool.map(one, jobs, chunksize=8)
+    print(f"against {', '.join(args.against)}: {args.games * 4} games each, rules std-1")
+    print(f"{'player':14} {'first':>7} {'avg place':>9} {'avg score':>9}")
+    for kind in args.players:
+        mine = [(p, s) for k, p, s in results if k == kind]
+        n = len(mine)
+        first = sum(p == 1 for p, _ in mine)
+        print(f"{kind:14} {first / n:7.1%} {sum(p for p, _ in mine) / n:9.2f} {sum(s for _, s in mine) / n:9.1f}")
+    a = [p == 1 for k, p, _ in results if k == args.players[0]]
+    b = [p == 1 for k, p, _ in results if k == args.players[1]]
+    diffs = [y - x for x, y in zip(a, b)]
+    mean = sum(diffs) / len(diffs)
+    sd = (sum((d - mean) ** 2 for d in diffs) / (len(diffs) - 1)) ** 0.5
+    print(f"{args.players[1]} - {args.players[0]}: {mean:+.1%} first places, ± {1.96 * sd / len(diffs) ** 0.5:.1%} "
+          f"(95%, paired on the same deals and seats)")
+
+
+if __name__ == "__main__":
+    main()

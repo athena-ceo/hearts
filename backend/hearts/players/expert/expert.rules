@@ -6,6 +6,9 @@
 #
 # The rules keep the listing's oddities and the revival's fixes (HEARTS-BUGS.md section K), so that they behave as in
 # Medley, and the oddities are noted where they occur.  Change them in a variant, in variants/.
+#
+# This is the 1986 Expert, unchanged: the rules of the Expert at our own tables and of Expert1986 at the Hearts Bot
+# Arena.  Expert v2 (2026-11-29), which plays the end of the game, is expert-v2.rules, a marked copy of these.
 
 class trick.evaluation: the strategy for the next trick
 class passin.evaluation: the strategy after the pass

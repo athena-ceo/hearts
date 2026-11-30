@@ -21,6 +21,7 @@ There is no second copy of any player.
 | `check.py` | The built programs choose the house players' cards, card for card (needs Docker). |
 | `practice.py` | Practice games through the arena's own runner, against each other and the house bots. |
 | `collect.py` | Collects the arena's public game records into `arena/data/` (not in git): our bots' games, and with `--all` the others'. |
+| `study.py` | Where one of our bots loses there: its arena hands replayed through our own copy, rule by rule. |
 | `report.py` | How our bots do there: first places, where their points come from, moons, game ends, each opponent. |
 | `backend/hearts/arena_record.py` | Reads a game record in our own terms, each trick and score checked against the arena's. |
 
@@ -29,6 +30,10 @@ There is no second copy of any player.
 ```bash
 arena/build.sh expert
 ```
+
+`arena/build.sh expert-v2` builds Expert v2 (`expert-v2.rules`, not offered at our own tables). In 100 practice
+games on the arena's runner it used at most 47% of the start-up allowance (it reads both rule files; the 1986
+Expert 21%), 0.11% of a decision's and 0.20% of a hand's.
 
 The first run builds the `hearts-arena-build` image (CPython from source: large, once). Each program is about
 8.8 MB: the interpreter, the 73 Python modules our players load in whole games (traced, not guessed) and

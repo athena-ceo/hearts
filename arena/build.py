@@ -81,9 +81,9 @@ TRACE = """\
 import sys
 sys.path[:0] = [{backend!r}, {tests!r}]
 from arena_referee import play_both
-from hearts.players import BOT_KINDS
+from hearts.players import BOT_KINDS, EXPERIMENTS
 kinds = sorted(BOT_KINDS)
-for kind in kinds:
+for kind in kinds + sorted(EXPERIMENTS):
     for others in ([kind] * 3, [k for k in kinds if k != kind][:3]):
         play_both([kind] + others, 1)
 import hearts.arena
@@ -196,7 +196,7 @@ def build(kind, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("kind", help="the player: expert, network, conservative or clown")
+    parser.add_argument("kind", help="the player: expert, network, conservative, clown or expert-v2")
     parser.add_argument("--name", help="the program's file name (default: the kind)")
     args = parser.parse_args()
     build(args.kind, args.name or args.kind)

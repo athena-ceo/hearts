@@ -32,6 +32,14 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   Nothing here holds an arena key.
 - **Watching them:** `python3 arena/collect.py` then `.venv/bin/python arena/report.py` (see `arena/README.md`);
   the collected games stay local, in `arena/data/`.
+- **Where they lose:** `.venv/bin/python arena/study.py Expert1986` replays the collected hands through our own copy
+  (`docs/design/expert-arena-study.md`). The 1986 Expert's moon attempts, 20% of its hands, cost it about a point a
+  hand.
+- **Expert v2** (`expert-v2.rules`, `make_bot("expert-v2")`, not entered): shoots less, never goes for a moon that
+  would end the game with someone else ahead, and adds Shortening. +3 to +6 points of first places over 1986 at three
+  tables of our bots (`arena/compare.py`); against three HeartsNets both win about 4%. Its program is built and
+  checked (`arena/build.sh expert-v2`, `arena/check.py expert-v2`; 100 practice games, no forfeit). Entering it is
+  Harley's call.
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 
@@ -304,7 +312,7 @@ to every Expert is our assumption, so that gain may partly reflect our reconstru
 - `bench/rules/hy.lisp` is a hybrid seat: the Expert, playing the network's card for chosen kinds of decision, through
   `x-hy-*.lisp`. `x-hy-all` must score exactly as the network does.
 - `bench/rules/pr.lisp` is constraint propagation in Lisp, the method in section 3.4 of the 1986 report.
-  `bench/propagate.py` is the Python version and `bench/hall.py` the closed form both use. To check them, run `x-pr-check`
+  `bench/propagate.py` is the Python version (a linear program) and `backend/hearts/players/expert/knowledge.py` the closed form both use. To check them, run `x-pr-check`
   with `--trace`, then `bench/propagate_check.py`. It needs every seat to be an Expert.
 - `x-sr-*.lisp`, `x-pr-*.lisp` and `x-or-voids.lisp` are the rules tried. `selfplay/.venv` also needs `scikit-learn` for
   `bench/mine_rules.py`.

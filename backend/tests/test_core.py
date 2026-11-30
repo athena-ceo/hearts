@@ -164,3 +164,26 @@ def test_every_bot_takes_pass_out_on_a_deal_with_no_pass_as_h_deal_sends_it(kind
     bot = make_bot(kind, seed=1)
     bot.give_hand(deal.dealt[0], 1)
     assert not bot.pass_out(deal.view(1))
+
+
+def test_games_under_the_arenas_rules_end_and_score_as_std_1():
+    """rules="std-1": a moon gives the others 26 each, and the game ends after the first deal that leaves someone at 100
+    or more with a unique lowest total; until then it goes on."""
+    from hearts.rules import deal_scores
+    for seed in range(60):
+        game = play_game([Clown(seed=seed * 4 + i) for i in range(4)], Game(seed=seed, rules="std-1"))
+        totals = [0, 0, 0, 0]
+        ends = [e for e in game.events if e["type"] in ("deal_end", "game_end")]
+        for event in ends:
+            if event["type"] == "game_end":
+                assert max(totals) >= 100 and totals.count(min(totals)) == 1
+                assert event["winners"] == [totals.index(min(totals)) + 1]
+                break
+            assert not (max(totals) >= 100 and totals.count(min(totals)) == 1)
+            totals = [a + b for a, b in zip(totals, event["scores"])]
+        else:
+            raise AssertionError("the game never ended")
+    deal = Deal([DECK[i * 13:(i + 1) * 13] for i in range(4)], None, moon="adds")
+    assert deal.moon == "adds" and deal_scores([26, 0, 0, 0], deal.moon) == [0, 26, 26, 26]
+    with pytest.raises(ValueError):
+        Game(rules="std-2")

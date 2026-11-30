@@ -1,7 +1,7 @@
 (* "Propagation of constraints, as section 3.4 of the 1986 report proposed: from the cards seen, seat 1's
     hand, the voids shown, the cards it passed and the size of each hand, the fewest and most cards of
     each suit that each opponent can hold.  PR.Low and PR.High are indexed 3 x suit + opponent, with
-    suits C D H S and opponents seats 2 3 4.  bench/hall.py is the same arithmetic in Python, checked
+    suits C D H S and opponents seats 2 3 4.  backend/hearts/players/expert/knowledge.py is the same arithmetic in Python, checked
     against a linear program.  It leaves the 1986 rule base alone: rule files use these facts.")
 (LOAD "{DSK}/hearts/bench/rules/epx.lisp")
 (RPAQ? PR.CashMode (QUOTE propagated))

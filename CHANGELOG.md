@@ -6,6 +6,33 @@
 
 ### 2026-11-29
 
+- **Expert v2, for the arena's conditions (experiment, not entered).** `hearts/players/expert/expert-v2.rules`: the
+  1986 rules copied, with changes and new rules each marked `note "v2: ..."`. It shoots the moon less: 19 face points
+  to try before or after the pass (1986: 15), and no switching to the moon in mid-hand (`te.go.for.it` now needs
+  `MidHandMoon`, 0). It never goes for a moon that would end the game with someone else ahead, and has one new
+  strategy, Shortening, whose rule classes fall back on Minimizing's (`STRATEGIES`, `Expert._first`). The Expert reads
+  the game score from its view, with phrases for it (`my score`, `the total of {opponent}`, `the leader`, `the points
+  still out`...); the rule language adds `plus` and `minus`. `hearts/players/expert/knowledge.py`: what is certain
+  about the opponents' hands (Hall's bounds, moved from `bench/hall.py`, which is removed) and where each card's
+  points probably go (sampled consistent deals), with phrases. An Extending strategy that directed points with it lost
+  first places in every test and is removed. `make_bot("expert-v2")` (`EXPERIMENTS`, not offered at our tables).
+  `Game(rules="std-1")`: the arena's moon and end of game. `arena/compare.py` compares two players by first places in
+  games to 100. Measured, 1,200 games a table, paired: +3.2, +6.1 and +3.9 points of first places over the 1986
+  Expert at three tables of our bots (`docs/design/expert-endgame.md`, `docs/design/expert-arena-study.md`).
+  `expert.rules` is unchanged but for a comment naming it the 1986 Expert. Tests: `tests/test_expert_v2.py`, and a
+  std-1 game test in `tests/test_core.py`. Its arena program: `arena/build.sh expert-v2` (the module trace now plays the
+  `EXPERIMENTS` too; the sampled deals are seeded without zlib, which the arena's Python lacks), checked card for card
+  and in 100 practice games, no forfeit, at most 47% of the start-up fuel. Not entered.
+- **Where our bots lose at the arena.** `arena/study.py` replays a bot's collected arena hands through our own copy
+  of it, checking every card against the arena's: points a hand by strategy, the rules by what HeartsNet's card would
+  have saved (each hand played out both ways from the true hands), and how each bot comes to take the queen of
+  spades. First findings in `docs/design/expert-arena-study.md`. Tests: `tests/test_arena_study.py`.
+  `arena/collect.py --bot NAME --max N` also collects another bot's newest games.
+- **Ava studied, and HeartsNet taught its choices (not kept).** Ava, the arena's top bot, plays like HeartsNet:
+  same points a hand, queen, moons, passes and leads; its small edge is mostly in leads
+  (`docs/design/expert-arena-study.md`). `selfplay/imitate.py` turns a bot's arena decisions into training data and
+  fine-tunes HeartsNet toward them; the result plays Ava's card more often (66% against 62%) but wins fewer games
+  (−2.6 and −3.6 points of first places at two tables), so HeartsNet is unchanged.
 - **Watching our bots at the arena.** `arena/collect.py` collects the arena's public game records into
   `arena/data/` (git-ignored): every new game of our bots, and with `--all` the arena's other games, oldest first,
   resuming where it stopped. `arena/report.py` reports, for each of our bots, first places, average place and score,
