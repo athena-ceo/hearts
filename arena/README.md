@@ -75,4 +75,7 @@ and each hand's score against the arena's.
 ## Entering
 
 Signing in, uploading and entering are Harley's, on the arena's site (My bots: upload the `.wasm` as a draft, play
-practice tables there, then ENTER). Nothing here holds an arena key.
+practice tables there, then ENTER, then DESCRIBE for the description). Nothing here holds an arena key.
+Philippe Vaillancourt plans to let the author API and its command-line client set a bot's description too
+(his email of 2026-11-30); until then it is set on the My bots page. Since 2026-11-30 the API no longer refuses
+Python's default User-Agent; the collector keeps its own.
