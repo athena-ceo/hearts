@@ -38,8 +38,9 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Expert v2** (`expert-v2.rules`, `make_bot("expert-v2")`, not entered): shoots less, never goes for a moon that
   would end the game with someone else ahead, and adds Shortening. +3 to +6 points of first places over 1986 at three
   tables of our bots (`arena/compare.py`); against three HeartsNets both win about 4%. Its program is built and
-  checked (`arena/build.sh expert-v2`, `arena/check.py expert-v2`; 100 practice games, no forfeit). Entering it is
-  Harley's call.
+  checked (`arena/build.sh expert-v2`, `arena/check.py expert-v2`; 100 practice games, no forfeit). Entered on 2026-11-30 as
+  **Expert2026** ("The 1986 expert system for Hearts, retuned in 2026: it shoots the moon less and plays to finish
+  first."), module SHA-256 8966c9…1788; Conservative1986 retired to free the third slot (an author has three).
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 

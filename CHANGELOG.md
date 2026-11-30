@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 2026-11-30
+
+- **Expert2026 entered at the arena.** Expert v2's program (`arena/build.sh expert-v2`, SHA-256 8966c9…1788) entered
+  as a new bot, Expert2026, with Harley's description; Conservative1986 retired to free the slot (three per author).
+
 ### 2026-11-29
 
 - **Expert v2, for the arena's conditions (experiment, not entered).** `hearts/players/expert/expert-v2.rules`: the
