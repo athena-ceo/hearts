@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 2026-12-02
+
+- **Our arena bots renamed, HeartsNet 2 entered.** Heartthrob (HeartsNet 2, `arena/build.sh network-2`, SHA-256
+  291e20…4c20), Narcissus (HeartsNet's program, e7ab65…8356) and Graybeard (Expert2026's, 8966c9…1788) entered as
+  new bots; Expert1986, HeartsNet and Expert2026 retired, since the arena can't rename a bot. `arena/study.py` maps
+  every name of ours, old and new, to its player (`KINDS`; Expert2026 was missing).
+
 ### 2026-12-01
 
 - **HeartsNet 2 kept (not entered).** The trainer's run continued to 24 hours (24.4 million games); its weights,

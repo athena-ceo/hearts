@@ -31,7 +31,10 @@ from hearts.cards import points  # noqa: E402
 from hearts.game import Deal  # noqa: E402
 from hearts.players import make_bot  # noqa: E402
 
-KINDS = {"Expert1986": "expert", "HeartsNet": "network"}
+# Our bots at the arena, by name, and the player each one is (renamed on 2026-12-02: Narcissus is HeartsNet's program,
+# Graybeard Expert2026's).
+KINDS = {"Expert1986": "expert", "HeartsNet": "network", "Expert2026": "expert-v2", "Narcissus": "network",
+         "Graybeard": "expert-v2", "Heartthrob": "network-2"}
 QUEEN = "SQ"
 
 
@@ -204,7 +207,7 @@ def main():
     print(f"{args.bot}: {len(hands)} hands replayed, {left_out} left out (the replay played another card)\n")
     report_strategies(hands)
     report_rules(hands, args.other)
-    report_queen([read(r) for r in records], ["Expert1986", "Conservative1986", "HeartsNet"])
+    report_queen([read(r) for r in records], sorted(KINDS) + ["Conservative1986"])
 
 
 if __name__ == "__main__":

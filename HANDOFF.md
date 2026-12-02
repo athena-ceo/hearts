@@ -9,7 +9,7 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 
 ---
 
-## In progress (2026-11-29): our players at the Hearts Bot Arena — entered
+## In progress (2026-11-29): our players at the Hearts Bot Arena — entered (Heartthrob, Narcissus, Graybeard)
 
 - **What:** Philippe Vaillancourt's arena (hearts-arena.snowfrog.dev) rates WebAssembly bots in whole games to 100
   against a mix of opponents, the two things our benchmark notes list as untested. Plan and decisions:
@@ -41,11 +41,18 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   checked (`arena/build.sh expert-v2`, `arena/check.py expert-v2`; 100 practice games, no forfeit). Entered on 2026-11-30 as
   **Expert2026** ("The 1986 expert system for Hearts, retuned in 2026: it shoots the moon less and plays to finish
   first."), module SHA-256 8966c9…1788; Conservative1986 retired to free the third slot (an author has three).
-- **HeartsNet 2** (`HEARTSNET-2`, `make_bot("network-2")`, not entered; Harley kept it on 2026-12-01): HeartsNet
-  retrained on whole games to 100, reading the game's score. Ahead of HeartsNet at all three judging tables, clearly
-  against networks, within chance at the table with the Experts ([docs/design/heartsnet-2.md](docs/design/heartsnet-2.md)).
-  Its program is built and checked (`arena/build.sh network-2`, `arena/check.py network-2`; 100 practice games, no
-  forfeit, 49% of the start-up allowance). Entering it is Harley's decision: all three of his slots are taken.
+- **HeartsNet 2** (`HEARTSNET-2`, `make_bot("network-2")`; Harley kept it on 2026-12-01): HeartsNet retrained on
+  whole games to 100, reading the game's score. Ahead of HeartsNet at all three judging tables, clearly against
+  networks, within chance at the table with the Experts ([docs/design/heartsnet-2.md](docs/design/heartsnet-2.md)).
+  Built and checked (`arena/build.sh network-2`, `arena/check.py network-2`; 100 practice games, no forfeit, 49% of
+  the start-up allowance; one practice game on the arena's server).
+- **Our bots since 2026-12-02 (Harley: fun names for all of them):** **Heartthrob** = HeartsNet 2 (291e20…4c20),
+  **Narcissus** = HeartsNet's program (e7ab65…8356), **Graybeard** = Expert2026's program (8966c9…1788), each entered
+  as a new bot, so their ratings start over. Expert1986, HeartsNet and Expert2026 are retired (their ratings,
+  2164 / 2542 / 2181, stay as history; HeartsNet was 2nd of the table). The arena can't rename a bot: a new name is
+  retire and enter again. Descriptions: Narcissus and Graybeard kept HeartsNet's and Expert2026's; Heartthrob's is
+  "Narcissus's successor: a neural network that taught itself Hearts, then learned to read the scoreboard and play the
+  whole game to finish first." `arena/study.py` knows every name (`KINDS`).
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 

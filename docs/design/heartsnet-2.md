@@ -81,4 +81,4 @@ told from chance. It also gives away fewer points at every table.
 
 Kept (Harley, 2026-12-01): `backend/hearts/players/data/HEARTSNET-2` is these 24-hour weights, played by
 `make_bot("network-2")` ("HeartsNet 2", benchmarks and the arena only, not offered at our tables) and built for the
-arena by `arena/build.sh network-2`. Entering it is Harley's decision.
+arena by `arena/build.sh network-2`. Entered on 2026-12-02 as **Heartthrob** (Harley's choice of name).
