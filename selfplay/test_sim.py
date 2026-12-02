@@ -13,8 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).parent))
-import features  # noqa: E402
 import hearts_sim as sim  # noqa: E402
+from hearts.players import network_features as features  # noqa: E402
 from bots import DuckBot, RandomBot  # noqa: E402
 
 PILOT = ROOT / "out" / "bench" / "pilot"
@@ -111,6 +111,59 @@ class Simulator(unittest.TestCase):
             self.assertEqual(sum(taken), 26)
             total = [a + b for a, b in zip(total, scores)]
         self.assertLess(total[0] / 2000, min(total[1:]) / 2000 - 2)
+
+
+class WholeGames(unittest.TestCase):
+    def test_games_end_as_std_1_and_each_deal_is_told_the_score_before_it(self):
+        import random
+
+        class Watching(DuckBot):
+            def __init__(self, seen):
+                super().__init__()
+                self.seen = seen
+
+            def choose_play(self, request):
+                self.seen.append((request["deal"], list(request["scores"])))
+                return super().choose_play(request)
+
+        for seed in range(30):
+            seen, deals = [], [[0, 0, 0, 0]]
+            totals, number = ([0, 0, 0, 0], 1) if seed % 2 else ([30, 95, 60, 0], 7)
+            deals[0] = list(totals)
+            final = sim.play_game([Watching(seen) for _ in range(4)], random.Random(seed), totals, number,
+                                  on_deal=lambda scores, after: deals.append(list(after)))
+            self.assertEqual(final, deals[-1])
+            self.assertTrue(max(final) >= 100 and final.count(min(final)) == 1, final)
+            self.assertTrue(all(not sim.game_over(t) for t in deals[:-1]))
+            for deal, scores in seen:
+                self.assertEqual(scores, deals[deal - number])
+
+    def test_the_trainer_starts_as_heartsnet_plays(self):
+        import random
+
+        import numpy as np
+        import train
+        from hearts.players.network import Network
+        heartsnet = train.read_weights(train.weights_file())
+        model = train.Net()
+        model.start_from(heartsnet)
+        policy = model.policy.layers()
+        self.assertEqual(policy[0][0].shape, (256, features.SIZE))
+        reference = Network()
+        rng = random.Random(4)
+        for _ in range(30):
+            deck = list(sim.DECK)
+            rng.shuffle(deck)
+
+            class Checking(DuckBot):
+                def choose_play(self, request):
+                    mine = train.NetPlayer(policy, None, greedy=True).choose_play(request)
+                    test.assertEqual(mine, reference.play(request))
+                    return mine
+
+            test = self
+            sim.play_deal([Checking() for _ in range(4)], deck, None, totals=[rng.randrange(99) for _ in range(4)])
+        self.assertTrue(np.all(policy[0][0][:, 512:] == 0))
 
 
 if __name__ == "__main__":

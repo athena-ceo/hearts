@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
-"""What the network sees: a request from Medley or the simulator, as 512 numbers from the point of
-view of the seat deciding.  Pure Python, so the same code runs in training and beside Medley."""
+"""What the network sees: a request from our tables, the arena or the trainer, as 520 numbers from the point of view
+of the seat deciding.  Pure Python, so the same code runs in training (selfplay/train.py), in our games and at the
+arena.  HeartsNet reads the first 512; HeartsNet 2 also the game's score before this deal (Harley, 2026-11-30)."""
 from hearts import INDEX, points
 
-SIZE = 512
+SIZE = 520
 HAND, PLAYED, MY_PASSED, RECEIVED = 0, 52, 104, 156
 TRICK = 208            # 3 x 52: the cards played so far in this trick, in order
 TRICK_COUNT = 364      # 4: how many cards are on the trick
@@ -17,10 +18,12 @@ PHASE = 400            # 4: choosing pass card 1, 2 or 3, or playing
 SELECTED = 404         # 52: cards chosen so far for this pass
 HAS_POINTS = 456       # 4: has this seat taken any points
 LEGAL = 460            # 52
+SCORE = 512            # 4: the game totals before this deal, relative to me (scaled by 1/100)
+PLACE = 516            # 4: my place in the game before this deal, first to fourth (ties share the better place)
 
 SUIT_INDEX = {"C": 0, "D": 1, "H": 2, "S": 3}
 DIRECTION_INDEX = {"Left": 0, "Across": 1, "Right": 2}
-SCALED = {TAKEN + i: 1 / 26 for i in range(4)} | {TRICK_NUMBER: 1 / 13}
+SCALED = {TAKEN + i: 1 / 26 for i in range(4)} | {TRICK_NUMBER: 1 / 13} | {SCORE + i: 1 / 100 for i in range(4)}
 
 
 def encode(request, selected=()):
@@ -30,6 +33,11 @@ def encode(request, selected=()):
     for card in request["hand"]:
         x[HAND + INDEX[card]] = 1
     x[DIRECTION + DIRECTION_INDEX.get(request.get("direction"), 3)] = 1
+    totals = request.get("scores") or [0, 0, 0, 0]
+    for i in range(4):
+        if totals[i]:
+            x[SCORE + (i - (seat - 1)) % 4] = totals[i]
+    x[PLACE + sum(1 for t in totals if t < totals[seat - 1])] = 1
     if request["decision"] == "pass":
         x[PHASE + len(selected)] = 1
         for card in selected:

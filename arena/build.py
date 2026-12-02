@@ -196,7 +196,7 @@ def build(kind, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("kind", help="the player: expert, network, conservative, clown or expert-v2")
+    parser.add_argument("kind", help="the player: expert, network, conservative, clown, expert-v2 or network-2")
     parser.add_argument("--name", help="the program's file name (default: the kind)")
     args = parser.parse_args()
     build(args.kind, args.name or args.kind)

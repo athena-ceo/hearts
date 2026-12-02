@@ -4,8 +4,32 @@
 
 ## [Unreleased]
 
+### 2026-12-01
+
+- **HeartsNet 2 kept (not entered).** The trainer's run continued to 24 hours (24.4 million games); its weights,
+  `hearts/players/data/HEARTSNET-2`, win more first places than HeartsNet at all three judging tables (+2.1 ± 1.1
+  against three HeartsNets, +0.7 ± 1.3 with HeartsNet, Expert v2 and the Expert, +1.3 ± 1.1 against three Ava-trained
+  nets; `docs/design/heartsnet-2.md`). `make_bot("network-2")` plays it ("HeartsNet 2", an experiment, not offered at
+  our tables); `shared_weights(name)` reads each network file once per process and `Weights(name=...)` reads a
+  package file by name. `arena/build.sh network-2` builds its program; `arena/check.py network-2` (6 games, card for
+  card) and 100 practice games on the arena's runner (no forfeit; at most 49% of the start-up allowance, 11.5% of a
+  decision's, 10.8% of a hand's). Test: `tests/test_network_score.py`.
+
 ### 2026-11-30
 
+- **HeartsNet 2's trainer (experiment).** `docs/design/heartsnet-2.md`. The network's inputs gain the game's score
+  before the deal: the four totals relative to the seat deciding (scaled by 1/100) and its place, one of four
+  (`network_features.SCORE`, `PLACE`; 520 inputs). HeartsNet reads the first 512 and plays as before. `Network` /
+  `Weights` read a file of either size (`network.inputs_of`, `shapes`). `selfplay/hearts_sim.py` takes the legal
+  cards, the trick's winner and the scores from `hearts/rules.py` and plays whole std-1 games (`play_game`).
+  `selfplay/features.py`, a copy of the encoder, is removed; training, `nn_helper.py`, `test_sim.py` and
+  `bench/diff_positions.py` use the backend's. `selfplay/train.py` now trains on whole games to 100 under std-1, from
+  HeartsNet's weights (the score columns at zero), with a separate value network warmed up first. It plays against
+  itself, its past versions, HeartsNet, any `--opponent` network file and the simple bots, starting some games from a
+  random mid-game score. The reward is each deal's margin plus `--first-bonus` for first place. It writes
+  HeartsNet-format files (`selfplay/netfile.py`, shared with `imitate.py`), evaluated against three HeartsNets. The
+  1986 single-deal trainer and `selfplay/overnight.py` are removed. `arena/compare.py` seats `net:PATH`. Tests:
+  `tests/test_network_score.py`, and whole games and the warm start in `selfplay/test_sim.py`.
 - **Expert2026 entered at the arena.** Expert v2's program (`arena/build.sh expert-v2`, SHA-256 8966c9…1788) entered
   as a new bot, Expert2026, with Harley's description; Conservative1986 retired to free the slot (three per author).
 

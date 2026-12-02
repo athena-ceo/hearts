@@ -1,78 +1,44 @@
-"""The HEARTS game outside Medley, with the exact rules of the 1986 code (H.GetLegals, H.Deal,
-Deal.SetScore), for training.  tests in selfplay/test_sim.py replay real Medley games through it.
+"""A fast loop of deals and games for training, on the game's own rules (backend/hearts/rules.py): the legal cards, the
+trick's winner and the scores come from there, so training and play cannot drift apart.  selfplay/test_sim.py replays
+real Medley games through it.
 
-A player sees the same request the LLM player's helper gets from Medley, so anything trained here
-can play there unchanged.  Cards are strings such as "S10"; seats are 1-4.
+A player sees the same request our players get (hearts.game.seat_view, with the fields the network reads), so anything
+trained here plays at our tables and at the arena unchanged.  Cards are strings such as "S10"; seats are 1-4.
 """
-SUITS = "CDHS"
-RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
-DECK = [s + r for s in SUITS for r in RANKS]
-INDEX = {card: i for i, card in enumerate(DECK)}
-RANK_ORDER = {r: i for i, r in enumerate(RANKS)}
-RANK_OF = {card: RANK_ORDER[card[1:]] for card in DECK}
-PASS_OFFSET = {"Left": 1, "Across": 2, "Right": 3}
-DIRECTIONS = ["Left", "Across", "Right", None]
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+from hearts.cards import DECK, DIRECTIONS, INDEX, RANK_OF, RANKS, points  # noqa: E402,F401
+from hearts.rules import deal_scores, legal_cards, pass_target, trick_winner  # noqa: E402,F401
+
+OVER = 100
 
 
-def points(card):
-    return 13 if card == "SQ" else 1 if card[0] == "H" else 0
-
-
-def legal_cards(hand, trick_cards, hearts_broken, first_trick):
-    """H.GetLegals."""
-    if trick_cards:
-        suit = trick_cards[0][0]
-        follow = [c for c in hand if c[0] == suit]
-        if follow:
-            return follow
-        if first_trick:
-            return [c for c in hand if c[0] != "H" and c != "SQ"] or list(hand)
-        return list(hand)
-    if first_trick:
-        return ["C2"]
-    if hearts_broken:
-        return list(hand)
-    return [c for c in hand if c[0] != "H"] or list(hand)
-
-
-def trick_winner(leader, cards):
-    """The seat that played the highest card of the led suit."""
-    suit = cards[0][0]
-    best = max((i for i, c in enumerate(cards) if c[0] == suit), key=lambda i: RANK_OF[cards[i]])
-    return (leader - 1 + best) % 4 + 1
-
-
-def deal_scores(taken):
-    """Deal.SetScore: 26 points become -26 for the shooter, and the others keep what they took."""
-    return [-26 if t == 26 else t for t in taken]
-
-
-def pass_target(seat, direction):
-    return (seat - 1 + PASS_OFFSET[direction]) % 4 + 1
-
-
-def play_deal(players, deck, direction, on_trick=None):
+def play_deal(players, deck, direction, on_trick=None, totals=(0, 0, 0, 0), number=1, moon="1986"):
     """Play one deal.  players[i].choose_pass(request) -> 3 cards, .choose_play(request) -> card.
-    deck is 52 cards: seat 1 gets the first 13, as in H.Deal.  Returns (scores, taken)."""
+    deck is 52 cards: seat 1 gets the first 13, as in H.Deal.  totals are the game's before this deal.
+    Returns (scores, taken)."""
+    totals = list(totals)
     hands = [list(deck[i * 13:(i + 1) * 13]) for i in range(4)]
     passed = [[], [], [], []]
     received = [[], [], [], []]
     if direction:
         for i, player in enumerate(players):
-            passed[i] = player.choose_pass({"decision": "pass", "seat": i + 1, "deal": 1, "direction": direction,
-                                            "hand": list(hands[i]), "scores": [0, 0, 0, 0]})
+            passed[i] = player.choose_pass({"decision": "pass", "seat": i + 1, "deal": number, "direction": direction,
+                                            "hand": list(hands[i]), "scores": totals})
         for i in range(4):
-            target = pass_target(i + 1, direction) - 1
-            received[target] = passed[i]
+            received[pass_target(i + 1, direction) - 1] = passed[i]
         for i in range(4):
             hands[i] = [c for c in hands[i] if c not in passed[i]] + list(received[i])
     leader = next(i + 1 for i in range(4) if "C2" in hands[i])
     history = []
     hearts_broken = False
     taken = [0, 0, 0, 0]
-    for number in range(13):
+    for trick_number in range(13):
         cards = []
-        first = number == 0
+        first = trick_number == 0
         for offset in range(4):
             seat = (leader - 1 + offset) % 4 + 1
             hand = hands[seat - 1]
@@ -82,11 +48,11 @@ def play_deal(players, deck, direction, on_trick=None):
                 players[seat - 1].forced()
             else:
                 card = players[seat - 1].choose_play({
-                    "decision": "play", "seat": seat, "deal": 1, "direction": direction, "hand": hand,
+                    "decision": "play", "seat": seat, "deal": number, "direction": direction, "hand": hand,
                     "legal": legal, "trick": {"leader": leader, "cards": cards},
                     "hearts_broken": hearts_broken, "first_trick": first,
                     "passed": passed[seat - 1], "received": received[seat - 1],
-                    "history": history, "scores": [0, 0, 0, 0]})
+                    "history": history, "scores": totals})
             hand.remove(card)
             cards.append(card)
             if card[0] == "H":
@@ -97,4 +63,29 @@ def play_deal(players, deck, direction, on_trick=None):
         if on_trick:
             on_trick(taken)
         leader = winner
-    return deal_scores(taken), taken
+    return deal_scores(taken, moon), taken
+
+
+def game_over(totals):
+    """std-1, the Hearts Bot Arena's rules: over once someone reaches 100, if the lowest total is unique."""
+    low = min(totals)
+    return max(totals) >= OVER and totals.count(low) == 1
+
+
+def play_game(players, rng, totals=(0, 0, 0, 0), number=1, on_trick=None, on_deal=None):
+    """A game to 100 under std-1, from these totals and this deal number (a game joined in mid-course).  rng shuffles.
+    on_trick(taken, totals) after each trick, on_deal(scores, totals) after each deal, totals then including it.
+    Returns the final totals."""
+    totals = list(totals)
+    while True:
+        deck = list(DECK)
+        rng.shuffle(deck)
+        before = list(totals)
+        scores, _ = play_deal(players, deck, DIRECTIONS[(number - 1) % 4],
+                              on_trick and (lambda taken: on_trick(taken, before)), before, number, "adds")
+        totals = [a + b for a, b in zip(totals, scores)]
+        if on_deal:
+            on_deal(scores, totals)
+        if game_over(totals):
+            return totals
+        number += 1

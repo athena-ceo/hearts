@@ -7,6 +7,7 @@ Each player in turn sits at a table with the same three opponents, on the same d
 as the arena's ranked games are played: --games deals sets, so four times as many games for each player.  It counts
 first places (the only thing the arena's rating counts), average place and average final score.  Games use
 Game(rules="std-1"): a moon adds 26 to each of the others, and the game ends at 100 with a unique lowest total.
+A player or opponent "net:PATH" is a network file (HeartsNet's format), such as a checkpoint of selfplay/train.py.
 """
 import argparse
 import sys
@@ -18,6 +19,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from hearts.game import Game  # noqa: E402
 from hearts.players import make_bot  # noqa: E402
 from hearts.players.base import play_game  # noqa: E402
+from hearts.players.network import Network, Weights  # noqa: E402
+
+_networks = {}
+
+
+def player(kind, seed):
+    """make_bot's kinds, and net:PATH for a network file, read once per process."""
+    if kind.startswith("net:"):
+        path = kind[4:]
+        if path not in _networks:
+            _networks[path] = Weights(path)
+        return Network(Path(path).name, weights=_networks[path])
+    return make_bot(kind, seed=seed)
 
 
 def place(totals, seat, winners):
@@ -31,7 +45,7 @@ def one(job):
     kind, others, seed, seat = job
     kinds = list(others)
     kinds.insert(seat - 1, kind)
-    players = [make_bot(k, seed=seed * 4 + i) for i, k in enumerate(kinds)]
+    players = [player(k, seed * 4 + i) for i, k in enumerate(kinds)]
     game = play_game(players, Game(seed=seed, rules="std-1"))
     end = game.events[-1]
     return kind, place(end["totals"], seat, end["winners"]), end["totals"][seat - 1]

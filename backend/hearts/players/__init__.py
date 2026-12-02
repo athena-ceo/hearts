@@ -4,13 +4,15 @@ from .base import Player, Thought
 from .clown import Clown
 from .conservative import Conservative
 from .expert import RULES_V2, Expert
-from .network import Network
+from .network import Network, shared_weights
 
 BOT_KINDS = {cls.kind: cls for cls in (Expert, Conservative, Network, Clown)}
 
 # Players made for benchmarks and the Hearts Bot Arena, not offered at our tables: Expert v2 is the Expert with
-# expert-v2.rules, which plays the end of the game (2026-11-29).
-EXPERIMENTS = {"expert-v2": lambda name: Expert(name or "Expert v2", rules=RULES_V2)}
+# expert-v2.rules, which plays the end of the game (2026-11-29); HeartsNet 2 reads the game's score (2026-12-01,
+# docs/design/heartsnet-2.md).
+EXPERIMENTS = {"expert-v2": lambda name: Expert(name or "Expert v2", rules=RULES_V2),
+               "network-2": lambda name: Network(name or "HeartsNet 2", weights=shared_weights("HEARTSNET-2"))}
 
 
 def make_bot(kind, name=None, seed=None):

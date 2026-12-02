@@ -1,16 +1,28 @@
 #!/usr/bin/env python3
-"""Train a Hearts network by self-play, with no search: masked policy, PPO, on the simulator.
+# Copyright (c) 2026 Athena Decision Systems SAS.
+"""Train HeartsNet 2 by self-play on whole games to 100 under the Hearts Bot Arena's rules (std-1), with no search:
+masked policy, PPO, on the simulator (docs/design/heartsnet-2.md; Harley, 2026-11-30).
 
-    selfplay/.venv/bin/python selfplay/train.py --name a --hours 10 --workers 6 --seed 1
+    selfplay/.venv/bin/python selfplay/train.py --name h2 --hours 12 --workers 12 \\
+        --opponent out/imitate/HEARTSNET-AVA
 
-Half the deals are pure self-play, the rest are one learning seat against past versions of itself or
-simple rule-based bots.  The reward is margin: minus (my score - the others' average) / 26, paid trick
-by trick with a correction at the end for moons, so it sums to the true result.  Writes to
-out/selfplay/NAME: log.csv, latest.pt (resumes from it), best.json and hour-N.json, for nn_helper.py.
+The policy starts from a network file (--start, by default today's HeartsNet): its first layer gains the columns of
+the score inputs (hearts/players/network_features.py), set to zero, so it plays exactly as that network at first.  The
+value of a position is a separate network, trained alone for --value-warmup iterations before the policy moves.  The
+score's columns and the value network learn at --score-lr, the policy's trained weights at the slower --lr.
+
+A game is pure self-play (every seat learns) or one learning seat among opponents drawn seat by seat: its own past
+versions, the frozen networks (HeartsNet and each --opponent), and the simple duck and random bots.  Some games start
+from a random score in mid-course, so that close endings come up often.  The reward is the margin of each deal, minus
+(my score - the others' average) / 26, paid trick by trick with a correction at the end of the deal for moons, plus
+--first-bonus at the end of the game for first place.
+
+Every --evaluate-every iterations: games on fixed seeds, the network greedy in each seat in turn against three
+HeartsNets (where HeartsNet itself comes first in exactly 25% of the games).  Writes to out/selfplay/NAME: log.csv,
+latest.pt (resumes from it), best (the best evaluation so far) and iter-N, in HeartsNet's file format.
 """
 import argparse
 import csv
-import json
 import multiprocessing as mp
 import random
 import sys
@@ -22,49 +34,84 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import features  # noqa: E402
 import hearts_sim as sim  # noqa: E402
 from bots import DuckBot, RandomBot  # noqa: E402
+from netfile import read_weights, write_weights  # noqa: E402
+
+from hearts.players import network_features as features  # noqa: E402
+from hearts.players.network import HIDDEN, weights_file  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCALE = np.ones(features.SIZE, dtype=np.float32)
 for _index, _value in features.SCALED.items():
     SCALE[_index] = _value
-HIDDEN = 256
 LAMBDA = 0.95
 
 
-def to_numpy(model):
-    return [p.detach().cpu().numpy().astype(np.float32) for p in model.parameters()]
+def mlp(inputs, outputs):
+    return nn.Sequential(nn.Linear(inputs, HIDDEN), nn.ReLU(), nn.Linear(HIDDEN, HIDDEN), nn.ReLU(),
+                         nn.Linear(HIDDEN, outputs))
+
+
+class Policy(nn.Module):
+    """HeartsNet's shape, its first layer in two parts so that the score's columns (NEW, from features.SCORE on) can
+    learn faster than the rest, which starts trained."""
+
+    def __init__(self):
+        super().__init__()
+        self.old = nn.Linear(features.SCORE, HIDDEN)
+        self.new = nn.Linear(features.SIZE - features.SCORE, HIDDEN, bias=False)
+        self.rest = nn.Sequential(nn.ReLU(), nn.Linear(HIDDEN, HIDDEN), nn.ReLU(), nn.Linear(HIDDEN, 52))
+
+    def forward(self, x):
+        return self.rest(self.old(x[:, :features.SCORE]) + self.new(x[:, features.SCORE:]))
+
+    def layers(self):
+        first = torch.cat([self.old.weight, self.new.weight], 1)
+        return [(w.detach().numpy().copy(), b.detach().numpy().copy())
+                for w, b in [(first, self.old.bias)] + [(l.weight, l.bias) for l in self.rest[1::2]]]
 
 
 class Net(nn.Module):
+    """The policy and a value network beside it."""
+
     def __init__(self):
         super().__init__()
-        self.layer1 = nn.Linear(features.SIZE, HIDDEN)
-        self.layer2 = nn.Linear(HIDDEN, HIDDEN)
-        self.policy = nn.Linear(HIDDEN, 52)
-        self.value = nn.Linear(HIDDEN, 1)
+        self.policy = Policy()
+        self.value = mlp(features.SIZE, 1)
+
+    def start_from(self, layers):
+        """The policy's weights from a network file, the columns it lacks (the score) at zero."""
+        (w, b), rest = layers[0], layers[1:]
         with torch.no_grad():
-            self.policy.weight.mul_(0.01)
+            self.policy.old.weight.copy_(torch.tensor(w[:, :features.SCORE]))
+            self.policy.old.bias.copy_(torch.tensor(b))
+            self.policy.new.weight.zero_()
+            if w.shape[1] > features.SCORE:
+                self.policy.new.weight.copy_(torch.tensor(w[:, features.SCORE:]))
+            for layer, (w, b) in zip(self.policy.rest[1::2], rest):
+                layer.weight.copy_(torch.tensor(w))
+                layer.bias.copy_(torch.tensor(b))
 
     def forward(self, x):
-        h = torch.relu(self.layer2(torch.relu(self.layer1(x))))
-        return self.policy(h), self.value(h).squeeze(-1)
+        return self.policy(x), self.value(x).squeeze(-1)
+
+    def value_layers(self):
+        return [(l.weight.detach().numpy().copy(), l.bias.detach().numpy().copy()) for l in self.value[::2]]
 
 
-def forward_numpy(weights, x):
-    w1, b1, w2, b2, wp, bp, wv, bv = weights
-    h = np.maximum(w1 @ x + b1, 0)
+def forward_numpy(layers, x):
+    (w1, b1), (w2, b2), (w3, b3) = layers
+    h = np.maximum(w1 @ x[:w1.shape[1]] + b1, 0)
     h = np.maximum(w2 @ h + b2, 0)
-    return wp @ h + bp, (wv @ h + bv).item()
+    return w3 @ h + b3
 
 
 class NetPlayer:
-    """Samples moves from the policy, or takes the best when greedy, and records if asked."""
+    """Samples moves from the policy, or takes the best when greedy, and records if given a value network."""
 
-    def __init__(self, weights, rng, record=False, greedy=False):
-        self.weights, self.rng, self.record, self.greedy = weights, rng, record, greedy
+    def __init__(self, policy, rng, value=None, greedy=False):
+        self.policy, self.rng, self.value, self.greedy = policy, rng, value, greedy
         self.obs, self.actions, self.logps, self.values, self.rewards = [], [], [], [], []
         self.pending = 0.0
 
@@ -82,8 +129,8 @@ class NetPlayer:
         raw = np.zeros(features.SIZE, dtype=np.uint8)
         for index, value in encoded.items():
             raw[index] = value
-        logits, value = forward_numpy(self.weights, raw * SCALE)
-        legal_logits = logits[legal]
+        x = raw * SCALE
+        legal_logits = forward_numpy(self.policy, x)[legal]
         if self.greedy:
             choice = int(np.argmax(legal_logits))
             logp = 0.0
@@ -94,11 +141,11 @@ class NetPlayer:
             choice = int(self.rng.choice(len(legal), p=probabilities))
             logp = float(np.log(probabilities[choice] + 1e-12))
         action = legal[choice]
-        if self.record:
+        if self.value is not None:
             self.obs.append(raw)
             self.actions.append(action)
             self.logps.append(logp)
-            self.values.append(value)
+            self.values.append(forward_numpy(self.value, x).item())
             self.rewards.append(self.pending)
             self.pending = 0.0
         return sim.DECK[action]
@@ -117,39 +164,59 @@ def margin(scores, seat):
     return scores[seat] - sum(s for i, s in enumerate(scores) if i != seat) / 3
 
 
+def first(totals, seat):
+    """First place at the end of a std-1 game: the lowest total, unique by the rule that ends it."""
+    return totals[seat] == min(totals)
+
+
+def mid_game(rng):
+    """A random score in mid-course, no one at 100 yet, and the deal number it would be at."""
+    top = rng.randint(20, 95)
+    return [rng.randint(0, top) for _ in range(4)], rng.randint(2, 12)
+
+
 def rollout(task):
-    weights, opponent, deals, seed = task
+    """Games with one set of weights: returns the learners' (obs, actions, logps, advantages, returns), games."""
+    policy, value, pool, frozen, games, seed, mid_share, bonus = task
     rng = np.random.default_rng(seed)
     python_rng = random.Random(seed)
     batches = []
-    for _ in range(deals):
-        deck = list(sim.DECK)
-        python_rng.shuffle(deck)
-        direction = python_rng.choice(sim.DIRECTIONS)
-        mode = python_rng.random()
-        if mode < 0.5:
-            players = [NetPlayer(weights, rng, record=True) for _ in range(4)]
+
+    def opponent():
+        draw = python_rng.random()
+        if draw < 0.35 and pool:
+            return NetPlayer(python_rng.choice(pool), rng)
+        if draw < 0.9:
+            return NetPlayer(python_rng.choice(frozen), rng)
+        return DuckBot(python_rng) if draw < 0.97 else RandomBot(python_rng)
+
+    for _ in range(games):
+        if python_rng.random() < 0.4:
+            players = [NetPlayer(policy, rng, value) for _ in range(4)]
             learners = [0, 1, 2, 3]
         else:
             seat = python_rng.randrange(4)
-            if mode < 0.7 and opponent is not None:
-                players = [NetPlayer(opponent, rng) for _ in range(4)]
-            else:
-                players = [DuckBot(python_rng) if python_rng.random() < 0.85 else RandomBot(python_rng)
-                           for _ in range(4)]
-            players[seat] = NetPlayer(weights, rng, record=True)
+            players = [opponent() for _ in range(4)]
+            players[seat] = NetPlayer(policy, rng, value)
             learners = [seat]
+        totals, number = mid_game(python_rng) if python_rng.random() < mid_share else ([0, 0, 0, 0], 1)
         potential = [0.0, 0.0, 0.0, 0.0]
 
-        def on_trick(taken):
+        def on_trick(taken, _totals):
             for s in learners:
                 now = -margin(taken, s) / 26
                 players[s].add_reward(now - potential[s])
                 potential[s] = now
-        scores, _taken = sim.play_deal(players, deck, direction, on_trick)
+
+        def on_deal(scores, _totals):
+            for s in learners:
+                players[s].add_reward(-margin(scores, s) / 26 - potential[s])
+                potential[s] = 0.0
+
+        final = sim.play_game(players, python_rng, totals, number, on_trick, on_deal)
         for s in learners:
-            players[s].add_reward(-margin(scores, s) / 26 - potential[s])
             player = players[s]
+            player.add_reward(bonus if first(final, s) else 0.0)
             count = len(player.actions)
             if not count:
                 continue
@@ -163,51 +230,63 @@ def rollout(task):
             batches.append((np.stack(player.obs), np.array(player.actions, dtype=np.int8),
                             np.array(player.logps, dtype=np.float32), advantages,
                             advantages + np.array(player.values, dtype=np.float32)))
-    return [np.concatenate([b[i] for b in batches]) for i in range(5)], deals
+    return [np.concatenate([b[i] for b in batches]) for i in range(5)], games
 
 
 def evaluate(task):
-    """Fixed deals, greedy, seat 1 against three DuckBots: the same test every time."""
-    weights, first, count = task
-    total = moons = margins = 0
-    for number in range(first, first + count):
-        python_rng = random.Random(number)
-        deck = list(sim.DECK)
-        python_rng.shuffle(deck)
-        players = [NetPlayer(weights, None, greedy=True), DuckBot(), DuckBot(), DuckBot()]
-        scores, _ = sim.play_deal(players, deck, sim.DIRECTIONS[number % 4])
-        total += scores[0]
-        margins += margin(scores, 0)
-        moons += scores[0] == -26
-    return total, margins, moons, count
+    """Greedy, in each seat in turn against three HeartsNets, on fixed seeds: first places and average place."""
+    policy, opponents, seeds = task
+    firsts = places = count = 0
+    for seed in seeds:
+        for seat in range(4):
+            players = [NetPlayer(opponents, None, greedy=True) for _ in range(4)]
+            players[seat] = NetPlayer(policy, None, greedy=True)
+            final = sim.play_game(players, random.Random(seed))
+            firsts += first(final, seat)
+            places += 1 + sum(1 for i in range(4) if final[i] < final[seat])
+            count += 1
+    return firsts, places, count
 
 
-def export(model, path):
-    def rows(layer):
-        return [[round(v, 5) for v in row] for row in layer.weight.detach().numpy().tolist()], \
-            [round(v, 5) for v in layer.bias.detach().numpy().tolist()]
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"hidden": [rows(model.layer1), rows(model.layer2)],
-                                     "policy": rows(model.policy)}))
-    temporary.rename(path)
+def run_evaluation(pool, policy, heartsnet, workers, games):
+    seeds = list(range(10**6, 10**6 + games))
+    chunks = [seeds[i::workers] for i in range(workers)]
+    parts = pool.map(evaluate, [(policy, heartsnet, c) for c in chunks if c])
+    count = sum(p[2] for p in parts)
+    return sum(p[0] for p in parts) / count, sum(p[1] for p in parts) / count
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--name", required=True)
-    parser.add_argument("--hours", type=float, default=10)
-    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--hours", type=float, default=12)
+    parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--deals-per-task", type=int, default=300)
-    parser.add_argument("--evaluate-every", type=int, default=25)
+    parser.add_argument("--start", help="network file to start from (default: HeartsNet)")
+    parser.add_argument("--opponent", action="append", default=[], help="another frozen network file to play against")
+    parser.add_argument("--games-per-task", type=int, default=16)
+    parser.add_argument("--first-bonus", type=float, default=2.0, help="reward for first place, in deals' margins / 26")
+    parser.add_argument("--mid-game", type=float, default=0.3, help="share of games started from a random score")
+    parser.add_argument("--lr", type=float, default=3e-5, help="for the policy's trained weights")
+    parser.add_argument("--score-lr", type=float, default=1e-3, help="for the score's columns and the value network")
+    parser.add_argument("--entropy", type=float, default=0.002)
+    parser.add_argument("--value-warmup", type=int, default=20, help="iterations in which only the value learns")
+    parser.add_argument("--evaluate-every", type=int, default=20)
+    parser.add_argument("--evaluate-games", type=int, default=400, help="deal seeds; four games on each")
     args = parser.parse_args()
     out = ROOT / "out" / "selfplay" / args.name
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
+    heartsnet = read_weights(weights_file())
+    frozen = [heartsnet] + [read_weights(Path(f).read_bytes()) for f in args.opponent]
     model = Net()
-    optimizer = torch.optim.Adam(model.parameters(), lr=3e-4)
-    state = {"iteration": 0, "deals": 0, "seconds": 0.0, "best": 1e9, "hour": 0, "pool": []}
+    model.start_from(read_weights(Path(args.start).read_bytes()) if args.start else heartsnet)
+    fast = list(model.policy.new.parameters()) + list(model.value.parameters())
+    slow = list(model.policy.old.parameters()) + list(model.policy.rest.parameters())
+    optimizer = torch.optim.Adam([{"params": slow, "lr": args.lr, "base": args.lr},
+                                  {"params": fast, "lr": args.score_lr, "base": args.score_lr}])
+    state = {"iteration": 0, "games": 0, "seconds": 0.0, "best": -1.0, "pool": []}
     checkpoint = out / "latest.pt"
     if checkpoint.exists():
         saved = torch.load(checkpoint, weights_only=False)
@@ -219,26 +298,24 @@ def main():
     log_file = log_path.open("a", newline="")
     log = csv.writer(log_file)
     if new_log:
-        log.writerow(["iteration", "hours", "deals", "samples", "policy_loss", "value_loss", "entropy",
-                      "duck_points", "duck_margin", "duck_moons"])
+        log.writerow(["iteration", "hours", "games", "samples", "policy_loss", "value_loss", "entropy",
+                      "first", "place"])
     limit = args.hours * 3600
     started = time.monotonic() - state["seconds"]
     py_rng = random.Random(args.seed * 7919 + state["iteration"])
     with mp.get_context("spawn").Pool(args.workers) as pool:
         while time.monotonic() - started < limit:
-            elapsed = time.monotonic() - started
-            fraction = min(elapsed / limit, 1.0)
+            fraction = min((time.monotonic() - started) / limit, 1.0)
             for group in optimizer.param_groups:
-                group["lr"] = 3e-4 * (1 - 0.9 * fraction)
-            entropy_weight = 0.01 * (1 - 0.9 * fraction)
-            weights = to_numpy(model)
-            opponent = py_rng.choice(state["pool"]) if state["pool"] else None
-            tasks = [(weights, opponent, args.deals_per_task, py_rng.randrange(2**31)) for _ in range(args.workers)]
+                group["lr"] = group["base"] * (1 - 0.8 * fraction)
+            warming = state["iteration"] < args.value_warmup
+            policy, value = model.policy.layers(), model.value_layers()
+            tasks = [(policy, value, state["pool"], frozen, args.games_per_task, py_rng.randrange(2**31),
+                      args.mid_game, args.first_bonus) for _ in range(args.workers)]
             results = pool.map(rollout, tasks)
             obs, actions, logps, advantages, returns = [np.concatenate([r[0][i] for r in results]) for i in range(5)]
-            state["deals"] += sum(r[1] for r in results)
-            scale = torch.from_numpy(SCALE)
-            obs_t = torch.from_numpy(obs.astype(np.float32)) * scale
+            state["games"] += sum(r[1] for r in results)
+            obs_t = torch.from_numpy(obs.astype(np.float32)) * torch.from_numpy(SCALE)
             actions_t = torch.from_numpy(actions.astype(np.int64))
             logps_t = torch.from_numpy(logps)
             advantages_t = torch.from_numpy(advantages)
@@ -248,19 +325,17 @@ def main():
             losses = []
             for _epoch in range(3):
                 order = torch.randperm(len(obs_t))
-                for start in range(0, len(order), 8192):
-                    batch = order[start:start + 8192]
+                for begin in range(0, len(order), 8192):
+                    batch = order[begin:begin + 8192]
                     logits, values = model(obs_t[batch])
-                    logits = logits.masked_fill(~masks[batch], -1e9)
-                    log_probs = torch.log_softmax(logits, dim=-1)
+                    value_loss = ((values - returns_t[batch]) ** 2).mean()
+                    log_probs = torch.log_softmax(logits.masked_fill(~masks[batch], -1e9), dim=-1)
                     new_logp = log_probs.gather(1, actions_t[batch].unsqueeze(1)).squeeze(1)
-                    probs = log_probs.exp()
-                    entropy = -(probs * log_probs.clamp(min=-30)).sum(-1).mean()
+                    entropy = -(log_probs.exp() * log_probs.clamp(min=-30)).sum(-1).mean()
                     ratio = (new_logp - logps_t[batch]).exp()
                     adv = advantages_t[batch]
                     policy_loss = -torch.min(ratio * adv, ratio.clamp(0.8, 1.2) * adv).mean()
-                    value_loss = ((values - returns_t[batch]) ** 2).mean()
-                    loss = policy_loss + 0.5 * value_loss - entropy_weight * entropy
+                    loss = value_loss if warming else policy_loss + 0.5 * value_loss - args.entropy * entropy
                     optimizer.zero_grad()
                     loss.backward()
                     nn.utils.clip_grad_norm_(model.parameters(), 0.5)
@@ -268,31 +343,25 @@ def main():
                     losses.append((policy_loss.item(), value_loss.item(), entropy.item()))
             state["iteration"] += 1
             state["seconds"] = time.monotonic() - started
-            row = [state["iteration"], round(state["seconds"] / 3600, 3), state["deals"], len(obs_t),
+            row = [state["iteration"], round(state["seconds"] / 3600, 3), state["games"], len(obs_t),
                    *[round(float(np.mean([l[i] for l in losses])), 4) for i in range(3)]]
             if state["iteration"] % args.evaluate_every == 0:
-                weights = to_numpy(model)
-                parts = pool.map(evaluate, [(weights, 10**6 + i * 1000, 1000) for i in range(args.workers)])
-                count = sum(p[3] for p in parts)
-                points_mean = sum(p[0] for p in parts) / count
-                margin_mean = sum(p[1] for p in parts) / count
-                moons = sum(p[2] for p in parts)
-                row += [round(points_mean, 3), round(margin_mean, 3), moons]
-                if margin_mean < state["best"]:
-                    state["best"] = margin_mean
-                    export(model, out / "best.json")
-                state["pool"] = (state["pool"] + [weights])[-20:]
-                torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "state": state}, checkpoint)
+                policy = model.policy.layers()
+                rate, place = run_evaluation(pool, policy, heartsnet, args.workers, args.evaluate_games)
+                row += [round(rate, 4), round(place, 3)]
+                if rate > state["best"] and not warming:
+                    state["best"] = rate
+                    write_weights(policy, out / "best")
+                write_weights(policy, out / f"iter-{state['iteration']}")
+                state["pool"] = (state["pool"] + [policy])[-20:]
+                torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "state": state},
+                           checkpoint)
                 print(*row, flush=True)
             log.writerow(row)
             log_file.flush()
-            hour = int(state["seconds"] // 3600)
-            if hour > state["hour"]:
-                state["hour"] = hour
-                export(model, out / f"hour-{hour}.json")
-    export(model, out / "final.json")
+    write_weights(model.policy.layers(), out / "final")
     torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "state": state}, checkpoint)
-    print("finished", state["iteration"], "iterations", state["deals"], "deals", flush=True)
+    print("finished", state["iteration"], "iterations", state["games"], "games", flush=True)
 
 
 if __name__ == "__main__":

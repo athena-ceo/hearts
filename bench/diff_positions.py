@@ -18,8 +18,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "selfplay"))
-import features  # noqa: E402
 import hearts_sim as sim  # noqa: E402
+from hearts.players import network_features as features  # noqa: E402
 
 
 class Network:
@@ -32,6 +32,7 @@ class Network:
         values = np.zeros(features.SIZE, dtype=np.float32)
         for index, value in x.items():
             values[index] = value * features.SCALED.get(index, 1)
+        values = values[:self.hidden[0][0].shape[1]]  # HeartsNet reads 512 of the inputs, HeartsNet 2 all.
         for weights, bias in self.hidden:
             values = np.maximum(0, weights @ values + bias)
         return self.policy[0] @ values + self.policy[1]

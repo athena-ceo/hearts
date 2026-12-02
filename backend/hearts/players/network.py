@@ -17,24 +17,43 @@ from hearts import DECK
 from .base import Player, Thought
 from .network_features import SCALED, encode
 
-SHAPES = [(256, 512), (256, 256), (52, 256)]
+HIDDEN = 256
 
 
-def weights_file():
-    """The network file's bytes: big-endian float32, each layer's weights by rows, then its biases."""
-    return pkgutil.get_data(__package__, "data/HEARTSNET")
+def shapes(inputs):
+    """Each layer's (rows, columns): HeartsNet reads 512 inputs, HeartsNet 2 also the score (network_features)."""
+    return [(HIDDEN, inputs), (HIDDEN, HIDDEN), (52, HIDDEN)]
+
+
+def inputs_of(count):
+    """How many inputs a network file of `count` floats reads."""
+    rest = HIDDEN + HIDDEN * HIDDEN + HIDDEN + 52 * HIDDEN + 52
+    inputs, extra = divmod(count - rest, HIDDEN)
+    if extra or inputs <= 0:
+        raise ValueError("unexpected size for the network file")
+    return inputs
+
+
+SHAPES = shapes(512)
+
+
+def weights_file(name="HEARTSNET"):
+    """A network file's bytes: big-endian float32, each layer's weights by rows, then its biases."""
+    return pkgutil.get_data(__package__, "data/" + name)
 
 
 class Weights:
-    def __init__(self, path=None):
-        raw = open(path, "rb").read() if path else weights_file()
+    def __init__(self, path=None, name="HEARTSNET"):
+        """From a file at path, or else from the package's network file of this name."""
+        raw = open(path, "rb").read() if path else weights_file(name)
         values = array("f")
         values.frombytes(raw)
         if sys.byteorder == "little":
             values.byteswap()
         values = values.tolist()
+        self.inputs = inputs_of(len(values))
         self.layers, at = [], 0
-        for rows, columns in SHAPES:
+        for rows, columns in shapes(self.inputs):
             weights = [values[at + r * columns:at + (r + 1) * columns] for r in range(rows)]
             at += rows * columns
             bias = values[at:at + rows]
@@ -47,7 +66,7 @@ class Weights:
     def scores(self, x, legal):
         """The output for each legal card index, from the encoded inputs {index: raw value}: two layers of ReLU, then a
         linear one, computed only for the legal cards."""
-        inputs = {index: value * SCALED.get(index, 1) for index, value in x.items()}
+        inputs = {index: value * SCALED.get(index, 1) for index, value in x.items() if index < self.inputs}
         for (_, bias), columns in zip(self.layers[:2], self.columns):
             total = list(bias)
             for index, value in inputs.items():
@@ -67,14 +86,14 @@ class Weights:
         return {DECK[i]: w / total for i, w in zip(legal, weights)}
 
 
-_shared = None
+_shared = {}
 
 
-def shared_weights():
-    global _shared
-    if _shared is None:
-        _shared = Weights()
-    return _shared
+def shared_weights(name="HEARTSNET"):
+    """The package's network of this name, read once per process."""
+    if name not in _shared:
+        _shared[name] = Weights(name=name)
+    return _shared[name]
 
 
 class Network(Player):

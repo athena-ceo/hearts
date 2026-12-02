@@ -41,6 +41,11 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   checked (`arena/build.sh expert-v2`, `arena/check.py expert-v2`; 100 practice games, no forfeit). Entered on 2026-11-30 as
   **Expert2026** ("The 1986 expert system for Hearts, retuned in 2026: it shoots the moon less and plays to finish
   first."), module SHA-256 8966c9…1788; Conservative1986 retired to free the third slot (an author has three).
+- **HeartsNet 2** (`HEARTSNET-2`, `make_bot("network-2")`, not entered; Harley kept it on 2026-12-01): HeartsNet
+  retrained on whole games to 100, reading the game's score. Ahead of HeartsNet at all three judging tables, clearly
+  against networks, within chance at the table with the Experts ([docs/design/heartsnet-2.md](docs/design/heartsnet-2.md)).
+  Its program is built and checked (`arena/build.sh network-2`, `arena/check.py network-2`; 100 practice games, no
+  forfeit, 49% of the start-up allowance). Entering it is Harley's decision: all three of his slots are taken.
 
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 
@@ -287,16 +292,23 @@ to every Expert is our assumption, so that gain may partly reflect our reconstru
 
 **The network** ([selfplay/](selfplay/)):
 
-- `hearts_sim.py` is the game outside Medley. `test_sim.py` replays real Medley logs through it, so a rule
-  mismatch fails loudly. It needs benchmark logs in `out/bench/`.
-- `features.py` turns the same request the LLM helper gets into 512 numbers. `train.py` trains by self-play
-  with PPO in a local virtual environment (`python3 -m venv selfplay/.venv`, then `pip install numpy torch`).
-  `overnight.py` runs two seeds and tries them in Medley on the way.
+- `hearts_sim.py` is a fast loop of deals and of whole std-1 games on the backend's own rules
+  (`hearts/rules.py`). `test_sim.py` replays real Medley logs through it, so a rule mismatch fails loudly. It
+  needs benchmark logs in `out/bench/`.
+- `backend/hearts/players/network_features.py` turns a request into 520 numbers, for training and play alike
+  (the copy `selfplay/features.py` is gone): HeartsNet reads the first 512, HeartsNet 2 also the game's score
+  before the deal. `Network` reads a file of either size.
+- `train.py` (since 2026-11-30) trains HeartsNet 2 by self-play with PPO on whole games to 100 under std-1,
+  starting from HeartsNet's weights, in a local virtual environment (`python3 -m venv selfplay/.venv`, then
+  `pip install numpy torch`); the plan and results are in
+  [docs/design/heartsnet-2.md](docs/design/heartsnet-2.md). It writes HeartsNet-format files, which
+  `arena/compare.py net:PATH` seats. The 1986 single-deal trainer that made HeartsNet, and `overnight.py`, are in
+  git history before that date.
 - `nn_helper.py` plays a network through the LLM player's seat, in pure Python, to test it against the
   real Expert before any Lisp is involved: `python3 bench/run.py nn:out/selfplay/a/best.json`.
 - `export_lisp.py` writes the weights for [medley/nnplayer.lisp](medley/nnplayer.lisp), seat `NP`, which
   needs nothing outside Medley: `python3 bench/run.py np:PATH`. `NP.Features` must stay the exact twin of
-  `features.py`. To check them, play the same deals both ways and compare `deals.jsonl`: on 300 deals every
+  the first 512 inputs of `network_features.py`. To check them, play the same deals both ways and compare `deals.jsonl`: on 300 deals every
   score matched. A move takes about 10 ms because `NP.Layer` and `NP.Scores` are compiled when the file loads.
   Layers are arrays of raw float blocks because `\ALLOCBLOCK` rows read straight off the file with `\BINS`.
 - `dist/HEARTSNET` is seed `a`, `out/selfplay/a/final.json`, after 10 hours of training. It scored -3.09 points

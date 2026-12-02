@@ -12,8 +12,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from features import LEGAL, SCALED, SIZE, encode  # noqa: E402
 from hearts_sim import DECK  # noqa: E402
+from hearts.players.network_features import SCALED, SIZE, encode  # noqa: E402
 
 
 def load(path):

@@ -16,17 +16,17 @@ epoch in HeartsNet's file format (big-endian float32, each layer's weights by ro
 """
 import argparse
 import sys
-from array import array
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "arena"), str(ROOT / "backend")]
+sys.path[:0] = [str(ROOT / "arena"), str(ROOT / "backend"), str(ROOT / "selfplay")]
 
 from hearts import DECK, INDEX  # noqa: E402
-from hearts.players.network import SHAPES, weights_file  # noqa: E402
+from hearts.players.network import weights_file  # noqa: E402
 from hearts.players.network_features import SCALED, SIZE, encode  # noqa: E402
+from netfile import read_weights, write_weights  # noqa: E402
 
 SCALE = np.ones(SIZE, dtype=np.float32)
 for _index, _value in SCALED.items():
@@ -102,40 +102,19 @@ def make_data(bot, version, path):
     print(f"{len(records)} games, {len(x)} decisions ({sum(held)} held out) -> {path}")
 
 
-def read_weights(raw):
-    values = np.frombuffer(raw, dtype=">f4").astype(np.float32)
-    layers, at = [], 0
-    for rows, columns in SHAPES:
-        w = values[at:at + rows * columns].reshape(rows, columns)
-        at += rows * columns
-        b = values[at:at + rows]
-        at += rows
-        layers.append((w, b))
-    assert at == len(values)
-    return layers
-
-
-def write_weights(layers, path):
-    out = array("f")
-    for w, b in layers:
-        out.extend(np.asarray(w, dtype=np.float32).ravel().tolist())
-        out.extend(np.asarray(b, dtype=np.float32).tolist())
-    if sys.byteorder == "little":
-        out.byteswap()
-    Path(path).write_bytes(out.tobytes())
-
-
 def train(data, out, epochs, lr, anchor, batch):
     import torch
     from torch import nn
     d = np.load(data)
-    x = torch.tensor(d["x"].astype(np.float32) * SCALE)
+    start = read_weights(weights_file())
+    inputs = start[0][0].shape[1]  # HeartsNet reads the first 512 inputs.
+    x = torch.tensor(d["x"][:, :inputs].astype(np.float32) * SCALE[:inputs])
     legal = torch.tensor(d["legal"])
     target = torch.tensor(d["target"])
     held = torch.tensor(d["held"])
-    layers = [nn.Linear(c, r) for r, c in SHAPES]
+    layers = [nn.Linear(w.shape[1], w.shape[0]) for w, _ in start]
     with torch.no_grad():
-        for layer, (w, b) in zip(layers, read_weights(weights_file())):
+        for layer, (w, b) in zip(layers, start):
             layer.weight.copy_(torch.tensor(w))
             layer.bias.copy_(torch.tensor(b))
     model = nn.Sequential(layers[0], nn.ReLU(), layers[1], nn.ReLU(), layers[2])
