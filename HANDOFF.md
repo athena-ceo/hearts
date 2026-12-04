@@ -108,6 +108,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   as a program; the plan is `docs/design/maiko-test-suite.md`. Step 1 (14 tests) is published: on Medley 260810
   only #2826 and #2821 fail. #2821 shows only through a proxy (Docker's port forwarding), which is why we saw it
   in Docker.
+  Step 2 is published too: the Medley project's 84 opcode tests (fetched from Interlisp/test at run time, never
+  copied: no licence) pass 81, the 3 others failing since 2022. Next in the plan: the comparison corpus.
 - **A rule learned:** a field of a record declared in `hcourier.lisp` must be fetched as
   `(fetch (HCGAME Winners) of Game)`: HEARTS has records with the same field names (`Game` has
   `Winners`), and the short form fails with "fetch is an undefined function".
