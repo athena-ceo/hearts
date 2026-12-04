@@ -20,6 +20,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Proved:** `arena/check.py` (the built programs choose the house players' cards in 16 whole games);
   `backend/tests` 139 (with and without numpy installed), frontend 105; 100 practice games on the arena's runner, no
   forfeit, first places network 67%, Expert 21%, Conservative 7%, ducker 5% (`arena/practice.py`; the plan).
+- **Correspondence:** the drafts Harley sends Philippe are kept in `docs/drafts/` (latest: 2026-12-02, the renaming
+  and a request that the arena let a bot be renamed).
 - **Decided:** Python inside the program rather than a port (Harley, 2026-11-28); the network computes in plain
   Python everywhere, and the backend no longer needs numpy.
 - **2026-11-29:** Harley signed in; the three programs are uploaded as private drafts (Expert 1986, Neural

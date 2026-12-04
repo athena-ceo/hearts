@@ -1,0 +1,14 @@
+Subject: Re: Your HEARTS revival, and an arena its players could enter
+
+Hi Philippe,
+
+Thanks for fixing the User-Agent problem so quickly, and for planning to put descriptions into the API.
+
+We have a new player at the arena. Heartthrob is our neural network retrained to read the scoreboard, so it plays the whole game to finish first, not just each hand. After its first 295 games it is at the top of the leaderboard, at 2614, just ahead of Ava. Its margin is still wide (plus or minus 113), so it's too early to say anything more than that it belongs up there.
+
+I also gave our other two bots friendlier names. HeartsNet is now Narcissus, 5th after 293 games. Expert2026, the 1986 expert system retuned to play for first place, is now Graybeard, 15th after 296 games. Expert1986 is retired.
+
+One suggestion from that renaming: the arena doesn't let you rename a bot. To change a name, I had to retire each bot and enter the same program again as a new bot. So HeartsNet's 2nd place and its 4,464 games are now history, and Narcissus is rebuilding its rating from nothing, against the same opponents. Being able to rename a bot while keeping its rating and games would have avoided that. If you're worried about people re-using a famous name, you could keep the old name reserved, or show it on the bot's page.
+
+Best,
+Harley

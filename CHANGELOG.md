@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 2026-12-04
+
+- **Two drafted e-mails to Philippe kept.** `docs/drafts/reply-to-philippe-2026-11-29.md` (the reply after entering
+  our first three bots) and `docs/drafts/note-to-philippe-2026-12-02.txt` (the renaming, and a suggestion that the
+  arena let a bot be renamed), beside the earlier drafts; drafts only, sending stays Harley's.
+
 ### 2026-12-02
 
 - **Our arena bots renamed, HeartsNet 2 entered.** Heartthrob (HeartsNet 2, `arena/build.sh network-2`, SHA-256
