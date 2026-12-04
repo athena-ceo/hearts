@@ -12,6 +12,15 @@
   X11 `ldex` as well as `ldesdl`. MEDLEY-ISSUES M14 records the Maiko bug; an upstream issue is drafted in
   `docs/maiko-issue-draft-uraid-spin.md`, not filed.
 
+- **Bot descriptions through the arena's API.** `arena/README.md` and `HANDOFF.md` now set a description with
+  `hearts-arena-cli describe <bot> "<text>"` (client 0.5.0, key in `HEARTS_ARENA_KEY`) or
+  `PUT /api/bots/{name}/description`, instead of the My bots page; `HANDOFF.md` notes Philippe's planned renaming.
+  No live description changed.
+
+- **Shared working rules refreshed** (`.claude/rules/general.md`, generated from `working-rules`): no pull requests, work on
+  `main`; derive a fact rather than copy it; the server is the source of truth for reads; a new screen is mocked up
+  first; routine operations through the project's script.
+
 - **Two drafted e-mails to Philippe kept.** `docs/drafts/reply-to-philippe-2026-11-29.md` (the reply after entering
   our first three bots) and `docs/drafts/note-to-philippe-2026-12-02.txt` (the renaming, and a suggestion that the
   arena let a bot be renamed), beside the earlier drafts; drafts only, sending stays Harley's.

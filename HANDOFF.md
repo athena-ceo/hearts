@@ -31,7 +31,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   **HeartsNet** ("A neural network that mastered Hearts only by playing against itself."), **Conservative1986** ("A
   rule-of-thumb Hearts player from 1986, originally written in Lisp."). Rated, "NEW" until about 170 games each;
   no forfeit in their first 30. A new version means a new draft and ENTER as the next version (rating reset).
-  Nothing here holds an arena key.
+  Nothing here holds an arena key. Descriptions are set with `hearts-arena-cli describe <bot> "<text>"` (0.5.0, key in
+  `HEARTS_ARENA_KEY`) or `PUT /api/bots/{name}/description`, no longer on the My bots page (`arena/README.md`).
 - **Watching them:** `python3 arena/collect.py` then `.venv/bin/python arena/report.py` (see `arena/README.md`);
   the collected games stay local, in `arena/data/`.
 - **Where they lose:** `.venv/bin/python arena/study.py Expert1986` replays the collected hands through our own copy
@@ -51,8 +52,9 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Our bots since 2026-12-02 (Harley: fun names for all of them):** **Heartthrob** = HeartsNet 2 (291e20…4c20),
   **Narcissus** = HeartsNet's program (e7ab65…8356), **Graybeard** = Expert2026's program (8966c9…1788), each entered
   as a new bot, so their ratings start over. Expert1986, HeartsNet and Expert2026 are retired (their ratings,
-  2164 / 2542 / 2181, stay as history; HeartsNet was 2nd of the table). The arena can't rename a bot: a new name is
-  retire and enter again. Descriptions: Narcissus and Graybeard kept HeartsNet's and Expert2026's; Heartthrob's is
+  2164 / 2542 / 2181, stay as history; HeartsNet was 2nd of the table). The arena can't rename a bot yet: a new name is
+  retire and enter again. Philippe plans renaming (rating, games and versions kept, old name reserved, once per
+  30 days, API and client first) after every API answer gains a permanent bot id (his email of 2026-12-02). Descriptions: Narcissus and Graybeard kept HeartsNet's and Expert2026's; Heartthrob's is
   "Narcissus's successor: a neural network that taught itself Hearts, then learned to read the scoreboard and play the
   whole game to finish first." `arena/study.py` knows every name (`KINDS`).
 

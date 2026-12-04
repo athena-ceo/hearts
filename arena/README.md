@@ -74,8 +74,20 @@ and each hand's score against the arena's.
 
 ## Entering
 
-Signing in, uploading and entering are Harley's, on the arena's site (My bots: upload the `.wasm` as a draft, play
-practice tables there, then ENTER, then DESCRIBE for the description). Nothing here holds an arena key.
-Philippe Vaillancourt plans to let the author API and its command-line client set a bot's description too
-(his email of 2026-11-30); until then it is set on the My bots page. Since 2026-11-30 the API no longer refuses
-Python's default User-Agent; the collector keeps its own.
+Signing in, uploading and entering are Harley's. Either on the arena's site (My bots: upload the `.wasm` as a draft,
+play practice tables there, then ENTER), or with the arena's command-line client, `hearts-arena-cli` (0.5.0 or later),
+which does the same with an API key and no browser.
+
+A bot's description is set through the author API, not on the My bots page (since 2026-12-02, Philippe's email):
+
+```bash
+npx hearts-arena-cli@latest describe <bot> "<text>"
+```
+
+The client reads the key only from `HEARTS_ARENA_KEY` (made on the arena's Account page), never from a flag. The
+API underneath is `PUT /api/bots/{name}/description` with `Authorization: Bearer <key>` and a JSON body
+`{"description": "<text>"}`; whitespace runs become one space, 280 characters at most, and an empty text clears
+it. Our bots' descriptions, worded by Harley, are recorded in `HANDOFF.md`. Nothing here holds an arena key: the
+key stays in Harley's environment, and changing a live description is his call each time.
+
+Since 2026-11-30 the API no longer refuses Python's default User-Agent; the collector keeps its own.
