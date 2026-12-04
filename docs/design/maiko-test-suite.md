@@ -2,7 +2,8 @@
 
 # A test suite for Maiko — plan
 
-Status: agreed 2026-12-04 (Harley); step 1 built in `~/Development/maiko-tests`, not yet published.
+Status: agreed 2026-12-04 (Harley); steps 1 and 2 built and published as
+[athena-ceo/maiko-tests](https://github.com/athena-ceo/maiko-tests) (93 pass, 5 known failures).
 
 ## Why
 

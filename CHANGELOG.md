@@ -6,6 +6,11 @@
 
 ### 2026-12-04
 
+- **Maiko test suite, step 2: the instruction set** (github.com/athena-ceo/maiko-tests). The Medley project's
+  own 84 opcode tests now run headless, each reported on its own; 81 pass on the emulator we use, and the 3 that
+  fail failed in 2022 too (two BITBLT tests, one probably a test problem). A deliberately broken emulator build is
+  caught by exactly the test for the broken instruction. `docs/design/maiko-test-suite.md` updated.
+
 - **CI green again: `opentelemetry-api` capped below 1.46** (`backend/pyproject.toml`). Version 1.46.0,
   published 2026-12-04, changed a function FastAPI 0.165.1's own telemetry calls, so every request answered 500 and
   31 backend tests and the Docker smoke test failed on a docs-only push. Our code was not involved; the cap goes once a
