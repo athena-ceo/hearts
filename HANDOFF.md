@@ -450,6 +450,11 @@ Scripts are Interlisp forms; `HT.CHECK` gives PASS/FAIL lines, `HT.SNAP` screens
 display. Output in `out/medley/`. Details and the Medley automation traps it works around:
 [docker/README.md](docker/README.md).
 
+**Python dependencies are not locked** (`backend/pyproject.toml` gives lower bounds), so CI and a fresh Docker
+image install the newest releases. On 2026-12-04 `opentelemetry-api` 1.46.0 broke FastAPI's telemetry and every
+request answered 500; it is capped below 1.46 until FastAPI follows. A red CI on a push that changed no code is
+usually this: compare the versions installed by the last green run and the red one.
+
 
 ## Conventions (please keep these)
 

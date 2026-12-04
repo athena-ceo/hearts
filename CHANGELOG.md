@@ -6,6 +6,11 @@
 
 ### 2026-12-04
 
+- **CI green again: `opentelemetry-api` capped below 1.46** (`backend/pyproject.toml`). Version 1.46.0,
+  published 2026-12-04, changed a function FastAPI 0.165.1's own telemetry calls, so every request answered 500 and
+  31 backend tests and the Docker smoke test failed on a docs-only push. Our code was not involved; the cap goes once a
+  FastAPI release follows (188 backend tests pass with it).
+
 - **Maiko: the URaid spin reported, a fix tested, and a test suite started.** Interlisp/medley#2826 filed by
   Harley (MEDLEY-ISSUES M14 links it); `docs/maiko-uraid-eof.patch` is the fix we built and tested (stock spins
   after SIGTERM, patched exits, URaid still works from a terminal); the issue draft gains the results. The plan
