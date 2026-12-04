@@ -6,6 +6,9 @@
 
 ### 2026-12-04
 
+- **Maiko test suite: no claim that each test is reviewed by a person** (Harley). The suite's README, backlog and
+  plan now say the tests were written by an AI and are checked by running them.
+
 - **Maiko test suite, step 2: the instruction set** (github.com/athena-ceo/maiko-tests). The Medley project's
   own 84 opcode tests now run headless, each reported on its own; 81 pass on the emulator we use, and the 3 that
   fail failed in 2022 too (two BITBLT tests, one probably a test problem). A deliberately broken emulator build is

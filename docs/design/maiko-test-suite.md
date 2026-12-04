@@ -23,9 +23,9 @@ says pass or fail for each behaviour, so that a change to Maiko cannot quietly b
 
 - **Its own repository**, `maiko-tests`, under Harley's GitHub, public, MIT-licensed like Maiko.
   It is never vendored into HEARTS; HEARTS runs it against the emulator it ships with.
-- **Stated plainly in the README:** written with AI assistance, every test read and accepted by a
-  person before it lands. That matches the middle position in the Medley project's open
-  discussion of AI contributions (Interlisp/medley#2612), and keeps the option of offering it
+- **Stated plainly in the README:** written by an AI, directed by Harley; not every test is
+  reviewed by a person (Harley, 2026-12-04), so the README says not to assume it. That bears on
+  the Medley project's open discussion of AI contributions (Interlisp/medley#2612), and keeps the option of offering it
   upstream later.
 - **It changes no Maiko code.** A fix it motivates is reported as an issue, described in words
   (as #2826 was), and left to the maintainers.
@@ -113,7 +113,8 @@ against Maiko's sources. Most of Maiko needs a running image, so this layer stay
 6. Once it has caught something real, show it to the Medley project (Harley's call, when and
    how).
 
-Each step ends with the suite runnable and every test reviewed by Harley before it lands.
+Each step ends with the suite runnable and its tests checked by running them (good, fixed and
+deliberately broken builds); Harley reviews the step, not necessarily each test.
 
 ## Questions for Harley
 
