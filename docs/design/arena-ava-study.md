@@ -167,8 +167,21 @@ three HeartsNet 2 (Heartthrob), paired on the same deals and seats, `arena/compa
 | Play-outs by a cheap rule instead of the network (48 deals) | −0.5 ± 1.3; only to the end of the trick: +0.1 ± 1.3 |
 | Following and discarding only, tricks 3 to 10, the network's 4 favourite cards (fresh deals) | +1.8 ± 0.9 |
 | The same within the arena's allowance, guaranteed (about 20 deals a move) | +1.1 ± 1.0 |
+| Play-outs in C, budget widened to match (8,000 games, fresh deals) | **+1.1 ± 0.5** |
+| The same deals, no limit at all | +1.4 ± 0.4 |
 
 The play-outs must be the network's: a cheap rule loses the gain. Where the gain came from (against the true hands):
 following (most), then discarding; tricks 3 to 9; the network's second to fourth choices. The arena's allowance is
 what limits it: a network call in a play-out costs about 1.5 million instructions with what goes with it, most of it
 Python. Next: the play-outs in C.
+
+**Play-outs in C (2026-12-04).** The play-outs run in `arena/hnet.c`, held card for card to the Python ones by a test,
+and dealing the hidden cards is faster (a subset-sum check instead of `itertools`, proved equal on 200,000 cases). On
+the arena's runner a network call now costs about 0.8 million instructions with what goes with it (was 1.5); the
+budget is 1,750 calls a move and 9,000 a deal (was 1,100 and 5,500). Eight games on the runner with the real
+allowance: no forfeit, at most 77% of a move's allowance and 77% of a deal's. Over 8,000 games at home it wins
++1.1 ± 0.5 points of first places against three HeartsNet 2, and the same search with no limit at all wins +1.4 ± 0.4
+on the same deals: the allowance no longer holds it back much. The ceiling is the search itself (which moves it looks
+at, its value); the larger +2.8 of the first, unlimited version (every card, leads included) was measured on 2,000
+games only and would not fit the allowance. A gain of about one first place in 100 games is real but small: enough to
+retake a tied lead, not to pull clear.

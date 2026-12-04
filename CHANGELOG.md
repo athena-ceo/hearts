@@ -13,6 +13,11 @@
   and judged by the chance of finishing first (`data/WINCHANCE.json`, fitted on the arena's games). At home, with no
   limit, +2.8 ± 1.3 first places per 100 games against three HeartsNet 2; within the arena's allowance (a budget in
   network calls that cannot be exceeded) +1.1 ± 1.0 so far.
+- **The look-ahead's play-outs in C** (`hnet.playout`, held card for card to `Search.play_out` by
+  `test_search.py`), and a faster `inference.feasible` (subset sums over the three opponents, equal to the old check on
+  200,000 random cases). On the arena's runner a call costs about 0.8 M instructions (was 1.5 M); the budget is now
+  1,750 calls a move and 9,000 a deal; eight runner games with the real allowance, no forfeit, at most 77% of a move's
+  and of a deal's. At home, 8,000 games against three HeartsNet 2: +1.1 ± 0.5 first places (no limit: +1.4 ± 0.4).
 - **The network's arithmetic in C in the arena programs** (`arena/hnet.c`, built in by `build.py` and `main.c`):
   the same doubles as the Python, to the last bit (Python's compensated `sum` reproduced, no fused multiply-adds), so a
   move costs 0.3% of its allowance instead of 10%. At home the network still computes in plain Python.

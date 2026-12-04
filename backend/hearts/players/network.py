@@ -79,7 +79,7 @@ class Weights:
         inputs = {index: value * SCALED.get(index, 1) for index, value in x.items() if index < self.inputs}
         for (_, bias), columns in zip(self.layers[:2], self.columns):
             total = list(bias)
-            for index, value in inputs.items():
+            for index, value in sorted(inputs.items()):  # in increasing index order, as hnet.c adds them
                 if value:
                     total = list(map(operator.add, total, [value * w for w in columns[index]]))
             inputs = {j: v for j, v in enumerate(total) if v > 0}

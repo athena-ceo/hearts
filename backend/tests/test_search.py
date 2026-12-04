@@ -114,3 +114,76 @@ def test_it_keeps_within_its_work_budget():
     for which, calls in spent:
         by_deal[which] = by_deal.get(which, 0) + calls
     assert max(by_deal.values()) <= 900
+
+
+# ---- the network's arithmetic and the play-outs in C (arena/hnet.c), held to the Python ones --------------------------
+
+@pytest.fixture(scope="module")
+def hnet(tmp_path_factory):
+    """arena/hnet.c compiled for this Python, as our arena programs build it in (no fused multiply-adds)."""
+    import importlib.util
+    import subprocess
+    import sys
+    import sysconfig
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "arena" / "hnet.c"
+    target = tmp_path_factory.mktemp("hnet") / ("_hnet" + sysconfig.get_config_var("EXT_SUFFIX"))
+    compiler = (sysconfig.get_config_var("CC") or "cc").split()[0]
+    flags = ["-O2", "-ffp-contract=off", "-shared", "-fPIC", "-I", sysconfig.get_paths()["include"]]
+    if sys.platform == "darwin":
+        flags += ["-undefined", "dynamic_lookup"]
+    done = subprocess.run([compiler, *flags, str(source), "-o", str(target)], capture_output=True, text=True)
+    if done.returncode:
+        pytest.fail(f"arena/hnet.c does not compile with {compiler}: {done.stderr}")
+    spec = importlib.util.spec_from_file_location("_hnet", target)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def both(hnet):
+    """(plain Python weights, weights computed by hnet.c) of HeartsNet 2."""
+    import hearts.players.network as network
+    import hearts.players.search as search
+
+    plain = network.Weights(name="HEARTSNET-2")
+    network._hnet, search._hnet = hnet, hnet
+    try:
+        native = network.Weights(name="HEARTSNET-2")
+        hnet.layout(tuple(getattr(search.features, name) for name in (
+            "HAND", "PLAYED", "MY_PASSED", "RECEIVED", "TRICK", "TRICK_COUNT", "WINNING", "VOIDS", "TAKEN", "BROKEN",
+            "FIRST", "QUEEN_GONE", "TRICK_NUMBER", "DIRECTION", "PHASE", "HAS_POINTS", "LEGAL", "SCORE", "PLACE")))
+        yield plain, native
+    finally:
+        network._hnet, search._hnet = None, None
+
+
+def test_the_network_in_c_computes_the_same_doubles(both, views):
+    plain, native = both
+    assert native.native is not None and plain.native is None
+    for view, _ in views:
+        x, legal = encode(view)
+        assert native.scores(x, legal) == plain.scores(x, legal)
+
+
+def test_a_play_out_in_c_is_the_python_one_card_for_card(both, views):
+    plain, native = both
+    python, c = Search(weights=plain), Search(weights=native)
+    rng = random.Random(9)
+    compared = 0
+    for view, _ in views[::4]:
+        if len(view["legal"]) < 2 or len(view.get("history") or []) > 11:
+            continue
+        inference = from_view(view)
+        public = Public(view.get("history") or [])
+        for _ in range(2):
+            others = inference.deal(rng)
+            hands = {view["seat"]: list(view["hand"])}
+            for o in range(3):
+                hands[(view["seat"] + o) % 4 + 1] = others[o]
+            for card in view["legal"][:3]:
+                assert c.play_out_in_c(view, hands, card, public) == python.play_out(view, hands, card, public)
+                compared += 1
+    assert compared > 100

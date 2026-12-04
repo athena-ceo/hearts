@@ -14,13 +14,14 @@ import math
 import pkgutil
 import random
 
-from hearts.cards import DECK, PASS_OFFSET, RANK_OF, points
+from hearts.cards import DECK, INDEX, PASS_OFFSET, RANK_OF, points
 from hearts.rules import deal_scores, legal_cards, trick_winner
 
 from .base import Thought
 from .inference import from_view
-from .network import Network
-from .network_features import Public, encode
+from .network import Network, _hnet
+from . import network_features as features
+from .network_features import DIRECTION_INDEX, Public, encode
 
 END = 100
 
@@ -80,7 +81,7 @@ class Search(Network):
     label = "Neural network, looking ahead"
 
     def __init__(self, name=None, weights=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
-                 leads=False, per_move=1100, per_deal=5500, narrow=8):
+                 leads=False, per_move=1750, per_deal=9000, narrow=8):
         super().__init__(name, weights)
         self.deals = deals        # at most this many deals of the hidden cards
         self.margin = margin      # how much better another card must be to replace the network's
@@ -162,8 +163,10 @@ class Search(Network):
     def play_out(self, view, hands, card, public):
         """(The chance of finishing first after the rest of this deal, with `card` played now and the network playing
         every seat after it; how many network calls that took)."""
+        if self.weights.native is not None:
+            return self.play_out_in_c(view, hands, card, public)
         seat = view["seat"]
-        hands = {s: list(h) for s, h in hands.items()}
+        hands = {s: sorted(h, key=INDEX.get) for s, h in hands.items()}  # legal cards in DECK order, as in hnet.c
         public = public.copy()
         leader, cards = view["trick"]["leader"], list(view["trick"]["cards"])
         broken = view.get("hearts_broken", False)
@@ -202,3 +205,32 @@ class Search(Network):
             leader, cards, to_play = winner, [], winner
         after = [a + b for a, b in zip(totals, deal_scores(public.taken, moon="adds"))]
         return first_place_value(after, seat, self.chance), calls
+
+    def play_out_in_c(self, view, hands, card, public):
+        """play_out, computed by hnet.c in our arena programs: the same play-out, card for card
+        (tests/test_search.py holds the two to the same results)."""
+        seat = view["seat"]
+        direction = view.get("direction")
+        received = [0, 0, 0, 0]
+        received[seat - 1] = mask(view.get("received") or [])
+        if direction and view.get("passed"):
+            received[(seat - 1 + PASS_OFFSET[direction]) % 4] = mask(view["passed"])
+        voids = sum(1 << (4 * (s - 1) + "CDHS".index(suit)) for s, suit in public.voids)
+        taken, calls = _hnet.playout(self.weights.native, [mask(hands[s]) for s in range(1, 5)],
+                                     view["trick"]["leader"], [INDEX[c] for c in view["trick"]["cards"]],
+                                     mask(public.seen), voids, public.taken, public.tricks,
+                                     bool(view.get("hearts_broken")), view.get("scores") or [0, 0, 0, 0],
+                                     DIRECTION_INDEX.get(direction, 3), seat, mask(view.get("passed") or []),
+                                     received, INDEX[card])
+        after = [a + b for a, b in zip(view.get("scores") or [0, 0, 0, 0], deal_scores(taken, moon="adds"))]
+        return first_place_value(after, seat, self.chance), calls
+
+
+def mask(cards):
+    return sum(1 << INDEX[c] for c in cards)
+
+
+if _hnet:
+    _hnet.layout(tuple(getattr(features, name) for name in (
+        "HAND", "PLAYED", "MY_PASSED", "RECEIVED", "TRICK", "TRICK_COUNT", "WINNING", "VOIDS", "TAKEN", "BROKEN", "FIRST",
+        "QUEEN_GONE", "TRICK_NUMBER", "DIRECTION", "PHASE", "HAS_POINTS", "LEGAL", "SCORE", "PLACE")))

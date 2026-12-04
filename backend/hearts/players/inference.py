@@ -16,13 +16,31 @@ from hearts.cards import DECK, PASS_OFFSET
 SUITS = "CDHS"
 
 
+LOW = [0] + [(m & -m).bit_length() - 1 for m in range(1, 16)]  # the lowest bit of each mask, as an index
+_reach = {}
+
+
+def reach(allowed):
+    """For each mask of suits, the mask of opponents that may hold some suit of it."""
+    key = tuple(map(tuple, allowed))
+    if key not in _reach:
+        _reach[key] = [0] + [sum(1 << o for o in range(3) if any(m >> s & 1 and allowed[s][o] for s in range(4)))
+                             for m in range(1, 16)]
+    return _reach[key]
+
+
 def feasible(supply, need, allowed):
     """Can supply[s] cards of each suit fill need[o] places of each opponent, a suit going only where allowed[s][o]?
-    Hall's condition, since the total supply is the total need."""
-    for mask in range(1, 16):
-        total = sum(supply[s] for s in range(4) if mask >> s & 1)
-        room = sum(need[o] for o in range(3) if any(mask >> s & 1 and allowed[s][o] for s in range(4)))
-        if total > room:
+    Hall's condition, since the total supply is the total need: for every set of suits, its cards fit in the places of
+    the opponents who may hold one of them."""
+    who = reach(allowed)
+    room = [0] * 8
+    for m in range(1, 8):
+        room[m] = room[m & (m - 1)] + need[LOW[m]]
+    total = [0] * 16
+    for m in range(1, 16):
+        total[m] = total[m & (m - 1)] + supply[LOW[m]]
+        if total[m] > room[who[m]]:
             return False
     return True
 
