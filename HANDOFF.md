@@ -101,8 +101,13 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   `tests/courier/rejoin.lisp` are kept, not committed (code: Harley's word), to check that fix when
   it lands; then the resident and players' Medleys can call `(RESTART.ETHER)` instead of restarting.
 - **Stopping a Medley (2026-12-04):** LOGOUT, then `kill -KILL`, never a plain `kill`/`pkill`. Maiko answers
-  SIGTERM by entering URaid, which with no terminal spins at 100% CPU for ever (MEDLEY-ISSUES M14; upstream issue
-  drafted in `docs/maiko-issue-draft-uraid-spin.md`, not filed: Harley's call).
+  SIGTERM by entering URaid, which with no terminal spins at 100% CPU for ever (MEDLEY-ISSUES M14; reported upstream
+  as Interlisp/medley#2826 on 2026-12-04; fix tested locally, `docs/maiko-uraid-eof.patch`).
+- **Maiko's own tests (2026-12-04):** a separate public repository, github.com/athena-ceo/maiko-tests
+  (`~/Development/maiko-tests`, AI-assisted and human-reviewed, MIT), runs any Maiko build headless and checks it
+  as a program; the plan is `docs/design/maiko-test-suite.md`. Step 1 (14 tests) is published: on Medley 260810
+  only #2826 and #2821 fail. #2821 shows only through a proxy (Docker's port forwarding), which is why we saw it
+  in Docker.
 - **A rule learned:** a field of a record declared in `hcourier.lisp` must be fetched as
   `(fetch (HCGAME Winners) of Game)`: HEARTS has records with the same field names (`Game` has
   `Winners`), and the short form fails with "fetch is an undefined function".

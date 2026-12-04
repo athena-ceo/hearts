@@ -6,6 +6,12 @@
 
 ### 2026-12-04
 
+- **Maiko: the URaid spin reported, a fix tested, and a test suite started.** Interlisp/medley#2826 filed by
+  Harley (MEDLEY-ISSUES M14 links it); `docs/maiko-uraid-eof.patch` is the fix we built and tested (stock spins
+  after SIGTERM, patched exits, URaid still works from a terminal); the issue draft gains the results. The plan
+  for a Maiko test suite, `docs/design/maiko-test-suite.md`, agreed; its step 1 is published as
+  github.com/athena-ceo/maiko-tests. `HANDOFF.md` points to both.
+
 - **Heartthrob and Ava: a study, and a look-ahead for the end of the game** (`docs/design/arena-ava-study.md`). Over
   the 11,374 arena games since Heartthrob entered, Ava's lead is chance (head to head 496 to 514); the first places
   Heartthrob loses are at the end of the game. `hearts/players/search.py` (`make_bot("network-2-search")`, not

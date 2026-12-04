@@ -41,11 +41,24 @@ and `ps` shows ldex at 100% CPU, state R, for ever. A second `kill -TERM` change
    nor O_RDWR; /dev/null opened read-only passes that test, so nothing reopens.
 4. SIGTERM is blocked while its own handler runs, so a second SIGTERM is never delivered.
 
-**Suggested fix**
+**Suggested fix (tested)**
 
-- In the URaid read loop, stop at EOF (and bound the index by URMAXCOMM), and when stdin
-  is at end of file or not a terminal (`!isatty(0)`), print the error and `exit()` instead
-  of entering URaid.
-- Treat SIGTERM as a request to exit (as SIGHUP already is), not as a panic.
+The read loop in `error()` should treat EOF from `getchar()` as "nobody can answer": print
+a line saying so and `exit()`, instead of storing it and reading again. It should also stop
+storing characters at `URMAXCOMM - 1` and terminate the string. Note that `getchar()`'s
+result has to be kept in an `int` to be compared with `EOF`; storing it straight into the
+`char` buffer, as now, is part of the bug.
 
-Happy to test a patch.
+We built that change on maiko-260319-9259716e (`makeright x`, darwin.aarch64) and ran the
+reproduction above against both emulators, same sysout:
+
+- stock: after SIGTERM, 99% CPU, state R; a second SIGTERM is ignored; only SIGKILL ends it.
+- patched: after SIGTERM, prints the URaid banner, then "end of input on stdin", and exits
+  at once.
+- patched, with a terminal: URaid behaves as before (`!` shows the error message, `e` then
+  `y` exits to Unix).
+
+Separately, you may want SIGTERM to exit like SIGHUP does rather than open URaid, since it
+is what `kill`, `pkill` and the macOS Activity Monitor send to ask a program to stop. We have
+not tested that change; the EOF fix alone ends the spin whatever led into URaid (a signal
+or an internal `error()` call).

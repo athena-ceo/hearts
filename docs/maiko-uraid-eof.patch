@@ -1,0 +1,24 @@
+diff --git a/src/common.c b/src/common.c
+index 06722d4..623887f 100644
+--- a/src/common.c
++++ b/src/common.c
+@@ -96,7 +96,18 @@ uraidloop:
+     uraid_commclear();
+     BT_temp = 0; /* So we get the "more" option on screen-full */
+     printf("\n< ");
+-    for (ptr = URaid_inputstring; (*ptr = getchar()) != '\n'; ptr++) {}
++    {
++      int c;
++      ptr = URaid_inputstring;
++      while ((c = getchar()) != '\n') {
++        if (c == EOF) { /* no terminal, or it went away: nobody can answer URaid */
++          (void)fprintf(stderr, "\nURaid: end of input on stdin; exiting.\n");
++          exit(1);
++        }
++        if (ptr < URaid_inputstring + URMAXCOMM - 1) *ptr++ = (char)c;
++      }
++      *ptr = '\0';
++    }
+     URaid_argnum = sscanf(URaid_inputstring, "%1s%s%s", URaid_comm, URaid_arg1, URaid_arg2);
+ 
+     if (uraid_commands() == NIL) break;
