@@ -42,8 +42,11 @@ for i in $(seq 1 180); do
   if grep -q "==END-HEARTS-LOAD==" "$LOG" 2>/dev/null; then break; fi
   sleep 1
 done
+# The REM.CM ends with LOGOUT, so normally the VM is gone by now.  If not, kill it with
+# SIGKILL, never a plain kill: Maiko answers SIGTERM by entering URaid, which with no terminal
+# spins at 100% CPU for ever and ignores further SIGTERMs (MEDLEY-ISSUES M14).
+pkill -KILL -f "lde[a-z]* .*-id heartsload" 2>/dev/null
 kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
-pkill -f "ldesdl.*heartsload" 2>/dev/null   # ensure the VM grandchild is gone too
 sleep 1
 
 echo "----- hearts-load.log -----"

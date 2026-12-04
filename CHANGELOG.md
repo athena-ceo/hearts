@@ -6,6 +6,12 @@
 
 ### 2026-12-04
 
+- **Medley stopped with SIGKILL, never a plain kill.** `medley/run-load.sh` killed a VM that outlived its LOGOUT
+  with SIGTERM, which Maiko answers by entering URaid; with no terminal, URaid's read loop spins at 100% CPU for
+  ever and ignores further SIGTERMs (an `ldex` was found at 99% after weeks). It now sends SIGKILL, and matches the
+  X11 `ldex` as well as `ldesdl`. MEDLEY-ISSUES M14 records the Maiko bug; an upstream issue is drafted in
+  `docs/maiko-issue-draft-uraid-spin.md`, not filed.
+
 - **Two drafted e-mails to Philippe kept.** `docs/drafts/reply-to-philippe-2026-11-29.md` (the reply after entering
   our first three bots) and `docs/drafts/note-to-philippe-2026-12-02.txt` (the renaming, and a suggestion that the
   arena let a bot be renamed), beside the earlier drafts; drafts only, sending stays Harley's.

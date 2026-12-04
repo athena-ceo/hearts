@@ -79,6 +79,9 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   opened by Harley on 2026-11-27). `tests/run-rejoin.sh` and
   `tests/courier/rejoin.lisp` are kept, not committed (code: Harley's word), to check that fix when
   it lands; then the resident and players' Medleys can call `(RESTART.ETHER)` instead of restarting.
+- **Stopping a Medley (2026-12-04):** LOGOUT, then `kill -KILL`, never a plain `kill`/`pkill`. Maiko answers
+  SIGTERM by entering URaid, which with no terminal spins at 100% CPU for ever (MEDLEY-ISSUES M14; upstream issue
+  drafted in `docs/maiko-issue-draft-uraid-spin.md`, not filed: Harley's call).
 - **A rule learned:** a field of a record declared in `hcourier.lisp` must be fetched as
   `(fetch (HCGAME Winners) of Game)`: HEARTS has records with the same field names (`Game` has
   `Winners`), and the short form fails with "fetch is an undefined function".
