@@ -81,7 +81,7 @@ def test_what_the_expert_knows_holds_against_the_real_hands_and_its_deals_could_
     holders, and every sampled deal gives each opponent the right number of cards, none in a suit it can't hold,
     the passed cards to their receiver, and all the unseen cards between them."""
     import random
-    from hearts.players.expert.knowledge import SUITS
+    from hearts.players.inference import SUITS
 
     checked = []
 

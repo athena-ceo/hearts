@@ -181,9 +181,12 @@ def build(kind, name):
     flags = ["--target=wasm32-wasip1", "-O2", *includes]
     run(clang, *flags, "-c", REPO / "arena" / "main.c", "-o", work / "main.o")
     run(clang, *flags, "-c", work / "frozen.c", "-o", work / "frozen.o")
+    # No fused multiply-adds, so the network's sums are Python's to the last bit (hnet.c).
+    run(clang, *flags, "-ffp-contract=off", "-c", REPO / "arena" / "hnet.c", "-o", work / "hnet.o")
     raw = work / f"{name}.raw.wasm"
     run(clang, "--target=wasm32-wasip1", "-z", "stack-size=16777216", "-Wl,--stack-first",
-        "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", WASI / "libpython3.14.a",
+        "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", work / "hnet.o",
+        WASI / "libpython3.14.a",
         *link_flags())
     out = OUT / f"{name}.wasm"
     run("wasm-opt", "-Oz", "--strip-debug", "--strip-producers", "--enable-bulk-memory", "--enable-sign-ext",

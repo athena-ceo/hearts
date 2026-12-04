@@ -1,0 +1,204 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+"""The network, looking ahead when the game can end this deal (2026-12-04, docs/design/arena-ava-study.md).
+
+At the Hearts Bot Arena only first places count, and the arena's games show that Heartthrob loses them at the end of
+the game: a moon it did not stop on the last deal, a heart it gave away that ended a game it was losing.  The network
+plays card by card and reads the score only as an input; here, when someone's total plus the 26 points of a deal could
+reach the end, each legal card is tried in deals of the hidden cards consistent with what is certain (inference.py),
+the rest of the deal is played out by the network for every seat, and each card is judged by the chance of finishing
+first after the deal: certain when the deal ends the game, otherwise from a small model fitted on the arena's games
+(data/WINCHANCE.json).  The network's own card stays unless another is clearly better on the same deals.
+"""
+import json
+import math
+import pkgutil
+import random
+
+from hearts.cards import DECK, PASS_OFFSET, RANK_OF, points
+from hearts.rules import deal_scores, legal_cards, trick_winner
+
+from .base import Thought
+from .inference import from_view
+from .network import Network
+from .network_features import Public, encode
+
+END = 100
+
+
+class WinChance:
+    """The chance of finishing first from the four totals between deals: a network of one hidden layer, read from
+    data/WINCHANCE.json, fitted on 380,000 positions of the arena's games (2026-12-04; held-out loss 0.425 against
+    0.562 for a flat 1 in 4)."""
+
+    def __init__(self, name="WINCHANCE.json"):
+        model = json.loads(pkgutil.get_data(__package__, "data/" + name))
+        self.w1 = model["W1"]  # inputs × hidden
+        self.b1 = model["b1"]
+        self.w2 = model["W2"]
+        self.b2 = model["b2"]
+
+    def __call__(self, totals, seat):
+        mine = totals[seat - 1] / 100
+        low, mid, high = sorted(t / 100 for i, t in enumerate(totals) if i != seat - 1)
+        top = max(mine, high)
+        x = (mine, low, mid, high, mine - low, top, (mine - low) * top)
+        z = self.b2
+        for j, b in enumerate(self.b1):
+            h = b + sum(x[i] * self.w1[i][j] for i in range(7))
+            if h > 0:
+                z += h * self.w2[j]
+        return 1 / (1 + math.exp(-z))
+
+
+def first_place_value(totals, seat, chance):
+    """After a deal: 1 or 0 if the game is over (someone at the end, a unique lowest total), else the chance."""
+    low = min(totals)
+    if max(totals) >= END and totals.count(low) == 1:
+        return 1.0 if totals[seat - 1] == low else 0.0
+    return chance(totals, seat)
+
+
+def distinct(cards, view):
+    """The cards, without those that can't play differently from one before them: of the same suit and worth the same
+    points, with every card ranked between them in this hand or already played."""
+    gone = set(view["hand"]) | set(view["trick"]["cards"]) | {c for t in view.get("history") or [] for c in t["cards"]}
+    kept = []
+    for card in cards:
+        if not any(k[0] == card[0] and points(k) == points(card) and all(c in gone for c in between(k, card))
+                   for k in kept):
+            kept.append(card)
+    return kept
+
+
+def between(a, b):
+    low, high = sorted((RANK_OF[a], RANK_OF[b]))
+    return [c for c in DECK if c[0] == a[0] and low < RANK_OF[c] < high]
+
+
+class Search(Network):
+    kind = "network-search"
+    label = "Neural network, looking ahead"
+
+    def __init__(self, name=None, weights=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
+                 leads=False, per_move=1100, per_deal=5500, narrow=8):
+        super().__init__(name, weights)
+        self.deals = deals        # at most this many deals of the hidden cards
+        self.margin = margin      # how much better another card must be to replace the network's
+        self.top = top            # try only the network's `top` favourite cards (None: every legal card)
+        self.tricks = tricks      # search only when this many tricks are done: first <= done < last
+        self.leads = leads        # search when leading too
+        self.narrow = narrow      # after this many deals, go on with only the network's card and the best other
+        # The arena counts a program's work, 2 billion instructions a move and 10 billion a deal, and a program over
+        # either loses the game; one network call in a play-out costs about 1.2 million (measured on the arena's
+        # runner, 2026-12-04, with what goes with it).  So the look-ahead deals hidden cards only while the most the
+        # next one could cost keeps it within `per_move` network calls for this move and `per_deal` for the deal.
+        self.per_move = per_move
+        self.per_deal = per_deal
+        self.spent = (None, 0)    # (which deal, network calls spent in it)
+        self.chance = chance or WinChance()
+
+    def play(self, view):
+        shares = self.weights.shares(view)
+        mine = max(shares, key=shares.get)
+        plain = Thought(text="Its preference among the cards. It gives no reasons.",
+                        shares={c: round(s, 3) for c, s in shares.items()})
+        legal = view["legal"]
+        totals = view.get("scores") or [0, 0, 0, 0]
+        done = len(view.get("history") or [])
+        if (len(legal) < 2 or max(totals) + 26 < END or not self.tricks[0] <= done < self.tricks[1]
+                or (not self.leads and not view["trick"]["cards"])):
+            self.thought = plain
+            return mine
+        candidates = distinct(sorted(legal, key=shares.get, reverse=True), view)[:self.top]
+        found = self.evaluate(view, candidates) if len(candidates) > 1 else None
+        if not found:
+            self.thought = plain
+            return mine
+        values, deals = found
+        best = max(values, key=values.get)
+        card = best if values[best] > values[mine] + self.margin else mine
+        self.thought = Thought(text="The game can end this deal: each card played out in "
+                                    f"{deals} deals of the hidden cards, judged by the chance of finishing first.",
+                               shares={c: round(v, 3) for c, v in values.items()})
+        return card
+
+    def evaluate(self, view, candidates):
+        """({card: the average chance of finishing first after this deal}, how many deals), over the same deals for
+        every card still compared at the end; None if the allowance left can't pay for one deal."""
+        seat = view["seat"]
+        which = (view.get("deal"), tuple(view.get("scores") or ()))
+        if self.spent[0] != which:
+            self.spent = (which, 0)
+        allowance = min(self.per_move, self.per_deal - self.spent[1])
+        inference = from_view(view)
+        public = Public(view.get("history") or [])
+        key = repr((seat, sorted(view["hand"]), [t["cards"] for t in view.get("history") or []],
+                    view["trick"]["cards"])).encode()
+        rng = random.Random(int.from_bytes(key, "big"))  # No hash seed or zlib needed: the same in every program.
+        values = dict.fromkeys(candidates, 0.0)
+        live = list(candidates)  # candidates[0] is the network's own card
+        used = deals = 0
+        while deals < self.deals:
+            if deals == self.narrow and len(live) > 2:
+                # From here on, only the network's card and the best of the others: the comparison that decides.
+                live = [live[0], max(live[1:], key=values.get)]
+            # The most one deal can cost: a network call for every card still to be played after ours, in each play-out.
+            if used + len(live) * (len(inference.unseen) + len(view["hand"]) - 1) > allowance:
+                break
+            others = inference.deal(rng)
+            hands = {seat: list(view["hand"])}
+            for o in range(3):
+                hands[(seat + o) % 4 + 1] = others[o]
+            for card in live:
+                value, calls = self.play_out(view, hands, card, public)
+                values[card] += value
+                used += calls
+            deals += 1
+        self.spent = (which, self.spent[1] + used)
+        if not deals:
+            return None
+        return {c: values[c] / deals for c in live}, deals
+
+    def play_out(self, view, hands, card, public):
+        """(The chance of finishing first after the rest of this deal, with `card` played now and the network playing
+        every seat after it; how many network calls that took)."""
+        seat = view["seat"]
+        hands = {s: list(h) for s, h in hands.items()}
+        public = public.copy()
+        leader, cards = view["trick"]["leader"], list(view["trick"]["cards"])
+        broken = view.get("hearts_broken", False)
+        totals = view.get("scores") or [0, 0, 0, 0]
+        direction = view.get("direction")
+        received = {seat: list(view.get("received") or [])}
+        if direction and view.get("passed"):
+            received[(seat - 1 + PASS_OFFSET[direction]) % 4 + 1] = list(view["passed"])
+        to_play, chosen, calls = seat, card, 0
+        while True:
+            if chosen is None:
+                legal = legal_cards(hands[to_play], cards, broken, not public.tricks)
+                if len(legal) == 1:
+                    chosen = legal[0]
+                else:
+                    other = {"seat": to_play, "decision": "play", "direction": direction, "hand": hands[to_play],
+                             "scores": totals, "legal": legal, "trick": {"leader": leader, "cards": cards},
+                             "hearts_broken": broken, "first_trick": not public.tricks,
+                             "passed": view.get("passed") if to_play == seat else [],
+                             "received": received.get(to_play, [])}
+                    x, indices = encode(other, public=public)
+                    scores = self.weights.scores(x, indices)
+                    chosen = DECK[indices[scores.index(max(scores))]]
+                    calls += 1
+            hands[to_play].remove(chosen)
+            cards.append(chosen)
+            broken = broken or chosen[0] == "H"
+            chosen = None
+            if len(cards) < 4:
+                to_play = to_play % 4 + 1
+                continue
+            winner = trick_winner(leader, cards)
+            public.add({"leader": leader, "cards": cards, "winner": winner})
+            if public.tricks == 13:
+                break
+            leader, cards, to_play = winner, [], winner
+        after = [a + b for a, b in zip(totals, deal_scores(public.taken, moon="adds"))]
+        return first_place_value(after, seat, self.chance), calls

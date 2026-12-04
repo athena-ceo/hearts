@@ -58,6 +58,23 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   "Narcissus's successor: a neural network that taught itself Hearts, then learned to read the scoreboard and play the
   whole game to finish first." `arena/study.py` knows every name (`KINDS`).
 
+## In progress (2026-12-04): a look-ahead for Heartthrob at the end of the game
+
+- **Why:** Ava overtook Heartthrob in the arena's table; the study (`docs/design/arena-ava-study.md`) found that to be
+  chance, and the first places Heartthrob loses to be at the end of the game (last-deal moons, discards that end a game
+  it is losing).
+- **Built, not entered:** `make_bot("network-2-search")` (`hearts/players/search.py`): HeartsNet 2, looking ahead when
+  the game can end this deal. `arena/build.sh network-2-search` builds it; the network's arithmetic is in C there
+  (`arena/hnet.c`). Its work is budgeted in network calls (`per_move`, `per_deal`), measured on the arena's runner at
+  about 1.5 million instructions a call with what goes with it; the most used: 84% of a move's allowance, 73% of a deal's.
+- **Measured:** `arena/compare.py`-style runs at home, 2,000 games against three HeartsNet 2: +2.8 ± 1.3 points of
+  first places with no limit, +1.1 ± 1.0 within the allowance (about 20 deals of hidden cards a move, against 48).
+- **Next (Harley, 2026-12-04):** the play-outs in C, to afford about three times the deals; then option C of the
+  study (hand-inference and moon inputs, a 24-hour retraining, his go-ahead first).
+- **Testing at home with the C routine:** compile `arena/hnet.c` for the local Python with `-ffp-contract=off` and put
+  it on `PYTHONPATH` as `_hnet`; `Weights` uses it when it can import it. Without it, the search is too slow for
+  thousands of games.
+
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 
 - **Proved on 2026-11-18:** `tests/courier/tables.lisp` with 1, 2, 4 and 8 web visitors at once

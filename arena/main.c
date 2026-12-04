@@ -8,6 +8,7 @@
 #include <Python.h>
 
 extern const struct _frozen arena_frozen[];
+extern PyObject *PyInit__hnet(void); /* hnet.c: the network's arithmetic, for players/network.py */
 
 static int fail(PyStatus status) {
     if (PyStatus_IsExit(status)) return status.exitcode;
@@ -17,6 +18,7 @@ static int fail(PyStatus status) {
 
 int main(int argc, char **argv) {
     PyImport_FrozenModules = arena_frozen;
+    if (PyImport_AppendInittab("_hnet", PyInit__hnet) < 0) return 1;
 
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);

@@ -26,8 +26,37 @@ DIRECTION_INDEX = {"Left": 0, "Across": 1, "Right": 2}
 SCALED = {TAKEN + i: 1 / 26 for i in range(4)} | {TRICK_NUMBER: 1 / 13} | {SCORE + i: 1 / 100 for i in range(4)}
 
 
-def encode(request, selected=()):
-    """Return ({index: value}, [legal card indices]).  Values are raw: multiply by SCALED to use them."""
+class Public:
+    """What every seat has seen of a deal's finished tricks: the cards, who showed a void in which suit (in the order
+    shown), the points each seat took.  encode builds one from the request's history; the look-ahead (search.py)
+    keeps one per play-out and adds each trick as it is played, instead of reading the whole history at every card."""
+
+    def __init__(self, history=()):
+        self.seen, self.voids, self.taken, self.tricks = set(), {}, [0, 0, 0, 0], 0
+        for done in history:
+            self.add(done)
+
+    def add(self, done):
+        cards = done["cards"]
+        suit = cards[0][0]
+        leader = done["leader"]
+        for i, card in enumerate(cards):
+            self.seen.add(card)
+            if card[0] != suit:
+                self.voids.setdefault(((leader - 1 + i) % 4 + 1, suit))
+        self.taken[done["winner"] - 1] += sum(points(c) for c in cards)
+        self.tricks += 1
+
+    def copy(self):
+        other = Public()
+        other.seen, other.voids = set(self.seen), dict(self.voids)
+        other.taken, other.tricks = list(self.taken), self.tricks
+        return other
+
+
+def encode(request, selected=(), public=None):
+    """Return ({index: value}, [legal card indices]).  Values are raw: multiply by SCALED to use them.  `public`, if
+    given, is the Public of the request's history."""
     x = {}
     seat = request["seat"]
     for card in request["hand"]:
@@ -46,17 +75,12 @@ def encode(request, selected=()):
     else:
         x[PHASE + 3] = 1
         legal = [INDEX[c] for c in request["legal"]]
-        taken = [0, 0, 0, 0]
-        seen = set()
-        for done in request.get("history") or []:
-            cards = done["cards"]
-            suit = cards[0][0]
-            leader = done["leader"]
-            for i, card in enumerate(cards):
-                seen.add(card)
-                if card[0] != suit:
-                    x[VOIDS + 4 * ((leader - 1 + i - (seat - 1)) % 4) + SUIT_INDEX[suit]] = 1
-            taken[done["winner"] - 1] += sum(points(c) for c in cards)
+        if public is None:
+            public = Public(request.get("history") or [])
+        for void_seat, suit in public.voids:
+            x[VOIDS + 4 * ((void_seat - seat) % 4) + SUIT_INDEX[suit]] = 1
+        taken = public.taken
+        seen = set(public.seen)
         trick = request["trick"]
         cards = trick["cards"]
         x[TRICK_COUNT + len(cards)] = 1
@@ -89,7 +113,7 @@ def encode(request, selected=()):
             x[FIRST] = 1
         if "SQ" in seen:
             x[QUEEN_GONE] = 1
-        x[TRICK_NUMBER] = len(request.get("history") or []) + 1
+        x[TRICK_NUMBER] = public.tricks + 1
     for i in legal:
         x[LEGAL + i] = 1
     return x, legal

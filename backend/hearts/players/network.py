@@ -17,6 +17,12 @@ from hearts import DECK
 from .base import Player, Thought
 from .network_features import SCALED, encode
 
+# Built into our arena programs (arena/hnet.c): the same calculation, which search.py needs to afford its look-ahead.
+try:
+    import _hnet
+except ImportError:
+    _hnet = None
+
 HIDDEN = 256
 
 
@@ -50,8 +56,10 @@ class Weights:
         values.frombytes(raw)
         if sys.byteorder == "little":
             values.byteswap()
-        values = values.tolist()
         self.inputs = inputs_of(len(values))
+        scale = [SCALED.get(i, 1.0) for i in range(self.inputs)]
+        self.native = _hnet.load(values, self.inputs, scale) if _hnet else None
+        values = values.tolist()
         self.layers, at = [], 0
         for rows, columns in shapes(self.inputs):
             weights = [values[at + r * columns:at + (r + 1) * columns] for r in range(rows)]
@@ -60,12 +68,14 @@ class Weights:
             at += rows
             self.layers.append((weights, bias))
         assert at == len(values), "unexpected size for the network file"
-        # The first two layers by columns too, to add only the columns of the inputs that aren't zero.
-        self.columns = [[list(c) for c in zip(*w)] for w, _ in self.layers[:2]]
+        # The first two layers by columns too, to add only the columns of the inputs that aren't zero (in Python only).
+        self.columns = None if self.native else [[list(c) for c in zip(*w)] for w, _ in self.layers[:2]]
 
     def scores(self, x, legal):
         """The output for each legal card index, from the encoded inputs {index: raw value}: two layers of ReLU, then a
         linear one, computed only for the legal cards."""
+        if self.native is not None:
+            return _hnet.scores(self.native, x, legal)
         inputs = {index: value * SCALED.get(index, 1) for index, value in x.items() if index < self.inputs}
         for (_, bias), columns in zip(self.layers[:2], self.columns):
             total = list(bias)

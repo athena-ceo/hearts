@@ -6,6 +6,21 @@
 
 ### 2026-12-04
 
+- **Heartthrob and Ava: a study, and a look-ahead for the end of the game** (`docs/design/arena-ava-study.md`). Over
+  the 11,374 arena games since Heartthrob entered, Ava's lead is chance (head to head 496 to 514); the first places
+  Heartthrob loses are at the end of the game. `hearts/players/search.py` (`make_bot("network-2-search")`, not
+  entered): when the game can end this deal, HeartsNet 2's favourite cards are played out in deals of the hidden cards
+  and judged by the chance of finishing first (`data/WINCHANCE.json`, fitted on the arena's games). At home, with no
+  limit, +2.8 ± 1.3 first places per 100 games against three HeartsNet 2; within the arena's allowance (a budget in
+  network calls that cannot be exceeded) +1.1 ± 1.0 so far.
+- **The network's arithmetic in C in the arena programs** (`arena/hnet.c`, built in by `build.py` and `main.c`):
+  the same doubles as the Python, to the last bit (Python's compensated `sum` reproduced, no fused multiply-adds), so a
+  move costs 0.3% of its allowance instead of 10%. At home the network still computes in plain Python.
+- **One hand deduction for the Expert and the network:** `hearts/players/inference.py`, moved from the Expert's
+  `knowledge.py` unchanged (plus a check skipped when no suit is barred), and readable from any play request.
+  `network_features.Public` keeps the record of a deal's tricks that `encode` reads, so a play-out adds a trick
+  instead of re-reading the history.
+
 - **Medley stopped with SIGKILL, never a plain kill.** `medley/run-load.sh` killed a VM that outlived its LOGOUT
   with SIGTERM, which Maiko answers by entering URaid; with no terminal, URaid's read loop spins at 100% CPU for
   ever and ignores further SIGTERMs (an `ldex` was found at 99% after weeks). It now sends SIGKILL, and matches the
