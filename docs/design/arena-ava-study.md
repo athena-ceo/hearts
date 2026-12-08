@@ -185,3 +185,58 @@ on the same deals: the allowance no longer holds it back much. The ceiling is th
 at, its value); the larger +2.8 of the first, unlimited version (every card, leads included) was measured on 2,000
 games only and would not fit the allowance. A gain of about one first place in 100 games is real but small: enough to
 retake a tied lead, not to pull clear.
+
+## 6. Ava's choices, hand by hand (2026-12-08)
+
+**Question:** where do Ava's choices differ from Heartthrob's, and which side gains by it? The input study done on the
+MacBook Pro (not committed: the Pro went offline) had found that the recently added inputs together are worth about
+1.2 ± 0.7 first places per 100 games, so more inputs of that kind would not beat Ava.
+
+**Method:** `arena/ava.py`. Every arena game since Ava's version 3 (game ids 30,500 to 99,900, 69,500 games, collected
+with the export API). At each of Ava's 1,394,911 decisions with a choice (13,412 games), passes included, the same
+position from Ava's own view is put to HeartsNet 2 (Heartthrob's program). Where the two choose differently, the hand
+is played out from the true cards once after each choice, HeartsNet 2 in every seat, and each ending is scored by
+Ava's chance of finishing first (`WinChance`, exact when the hand ends the game). The difference ("gain") is summed
+and expressed per 100 games. Faithfulness check: on Heartthrob's own arena games the tool's HeartsNet 2 plays the
+arena's card 99.7% of the time (the few differences are all in hands where the game can end). Control: Narcissus
+(HeartsNet, which Heartthrob beats at home) through the same tool. The play-outs favour a choice HeartsNet 2 would
+follow up itself, so a gain for the other bot is conservative.
+
+| | Ava | Narcissus (control) |
+|---|---|---|
+| Decisions where it differs from Heartthrob | 42% | 21% |
+| Gain of its choices over Heartthrob's, first places per 100 games | −0.9 ± 0.6 | −2.1 ± 0.6 |
+| Points per 100 games (positive: fewer taken) | −97 | −158 |
+
+**Ava has no general edge in card play over Heartthrob.** It chooses differently four times in ten, but its choices are
+worth about the same, slightly less on this measure. Passing, following and discarding: level or Heartthrob slightly
+better (early follows and discards −0.5 each).
+
+**One exception: Ava leads better late in the hand.** On leads from the 8th trick on, Ava's card is worth
+**+0.86 ± 0.16 first places per 100 games** and 46 points per 100 games more than Heartthrob's: five standard errors,
+the only clear signal in the tables. Early leads are level (−0.35 ± 0.29). Late in a hand few cards remain and who
+holds what can be worked out; Ava's description ("strong card play, weak situational awareness") fits. It also fits
+Heartthrob's look-ahead, which until now searched only following and discarding, only when the game can end.
+
+**Wren and Brooke (asked by Harley, 2026-12-08),** the two bots now above Ava (Wren v6, 4,072 games; Brooke v3,
+3,148 games; collected to game id 100,004), through the same tool:
+
+| | Ava v3 | Wren v6 | Brooke v3 |
+|---|---|---|---|
+| Gain over Heartthrob, first places per 100 games | −0.9 ± 0.6 | **+2.6 ± 1.1** | +1.0 ± 1.2 |
+| Points per 100 games (positive: fewer taken) | −97 | −188 | −105 |
+| Following | −0.5 ± 0.3 | +2.3 ± 0.5 | +1.2 ± 0.7 |
+| Leading | +0.5 ± 0.3 | +2.1 ± 0.7 | +0.3 ± 0.7 |
+| Passing | −0.3 ± 0.3 | −2.1 ± 0.6 | −0.2 ± 0.5 |
+| Leads from the 8th trick on | +0.9 ± 0.2 | +1.1 ± 0.4 | +1.1 ± 0.4 |
+
+Wren's choices are better than Heartthrob's in following and leading, while taking more points: it plays for first
+places, not points. Its passes are worse. The late leads are the one signal all three share.
+
+**A first test of the remedy:** `arena/lateleads.py`, Heartthrob's look-ahead (network-2-search) extended to its leads
+from the 8th trick on in every hand, judged by the chance of finishing first: **+0.9 ± 0.8 first places per 100 games**
+over 8,000 games against three HeartsNet 2, on the same deals as network-2-search. Promising, not yet proven; leads
+from the 10th trick and a margin of 0.02 were not run. Not measured against the arena's allowance.
+
+Note: the arena shows Heartthrob at version 2 since 2026-12-04 16:14; its arena play differs from HeartsNet 2 only in
+hands where the game can end, which fits network-2-search having been entered from the MacBook Pro.

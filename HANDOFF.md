@@ -77,6 +77,17 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   it on `PYTHONPATH` as `_hnet`; `Weights` uses it when it can import it. Without it, the search is too slow for
   thousands of games.
 
+## In progress (2026-12-08): what Ava, Wren and Brooke do better than Heartthrob
+
+- **Study:** `arena/ava.py <bot> --version N` (needs `_hnet` on `PYTHONPATH`; the games from `arena/collect.py`, which
+  stay local) puts each of a bot's arena decisions to HeartsNet 2 and plays both choices out where they differ;
+  `arena/ava.py rows.jsonl.gz` reports. Results in `docs/design/arena-ava-study.md` §6: Ava no edge, Wren +2.6 ± 1.1
+  first places per 100 games (following, leading), Brooke within chance; all three lead better from trick 8 on.
+- **Remedy tried:** `arena/lateleads.py`, the look-ahead on late leads in every hand: +0.9 ± 0.8 over 8,000 games;
+  other settings not run, the arena's allowance not measured.
+- **Only on the MacBook Pro (2026-12-08):** the input-sensitivity study and the Ava replica, not yet
+  committed; the learning runs continue there.
+
 ## In progress (2026-11-19): one Medley at several tables — deployed; Maiko findings
 
 - **Proved on 2026-11-18:** `tests/courier/tables.lisp` with 1, 2, 4 and 8 web visitors at once

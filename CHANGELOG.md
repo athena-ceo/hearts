@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 2026-12-08
+
+- **Heartthrob against Ava, Wren and Brooke, decision by decision** (`arena/ava.py`, `docs/design/arena-ava-study.md`
+  §6). Each bot's arena decisions put to HeartsNet 2 from the same view; where they differ, both choices played out and
+  judged by the chance of finishing first. Ava has no overall edge (−0.9 ± 0.6 first places per 100 games), Wren does
+  (+2.6 ± 1.1, from following and leading), Brooke is within chance; all three lead better from the 8th trick on (about
+  +1 each). `arena/lateleads.py`, the look-ahead extended to those leads: +0.9 ± 0.8 over 8,000 games at home. The
+  69,500 games collected stay local (`arena/data/`).
+
 ### 2026-12-04
 
 - **Maiko test suite: no claim that each test is reviewed by a person** (Harley). The suite's README, backlog and
