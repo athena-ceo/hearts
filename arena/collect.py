@@ -4,10 +4,13 @@
     python3 arena/collect.py                      # every new game our bots played (the bots of --owner)
     python3 arena/collect.py --all --max 2000     # also the arena's other games, oldest first, from where it stopped
     python3 arena/collect.py --bot Ava --max 3000 # also another bot's newest games
+    python3 arena/collect.py --refresh-ids        # download again the games kept before seats carried a botId
 
 Each game is one file, arena/data/games/<thousands>/<id>.json.gz: the game's record with its replay (the shape of
 an item of GET /api/games/export), as backend/hearts/arena_record.py reads it.  A game already collected isn't
-fetched again, and --all keeps its place in arena/data/export-cursor, so a run collects only what is new.  It reads
+fetched again, and --all keeps its place in arena/data/export-cursor, so a run collects only what is new.  A bot is
+known by its botId, a whole number the arena keeps through versions and renames (2026-12-11); games collected before
+that carry none until --refresh-ids downloads them again.  It reads
 the arena's public API, one request at a time; it needs no sign-in.
 """
 import argparse
@@ -23,6 +26,7 @@ API = "https://hearts-arena.snowfrog.dev/api"
 DATA = Path(__file__).resolve().parent / "data"
 GAMES = DATA / "games"
 CURSOR = DATA / "export-cursor"
+REFRESH_CURSOR = DATA / "refresh-cursor"
 PAUSE = 0.2  # seconds between requests
 
 
@@ -68,8 +72,14 @@ def stored():
 
 
 def our_bots(owner):
+    """The owner's bots, active and retired, as {"bot": name, "botId": id}."""
     page = get(f"/owners/{urllib.parse.quote(owner)}")
-    return [b["bot"] for b in page.get("active", []) + page.get("retired", [])]
+    return [{"bot": b["bot"], "botId": b["botId"]} for b in page.get("active", []) + page.get("retired", [])]
+
+
+def bot_id(name):
+    """The permanent id of the bot that holds this name, or held it before a rename."""
+    return get(f"/bots/{urllib.parse.quote(name)}")["header"]["botId"]
 
 
 def collect_bot(bot, most=None):
@@ -112,16 +122,42 @@ def collect_all(most):
     return new
 
 
+def refresh_ids(most):
+    """The arena's games again, oldest first, from where the last refresh stopped: each kept game whose seats carry no
+    botId is replaced by the export's record.  At most `most` games are rewritten in a run."""
+    cursor = REFRESH_CURSOR.read_text().strip() if REFRESH_CURSOR.exists() else None
+    rewritten = 0
+    while rewritten < most:
+        batch = get("/games/export?limit=100" + (f"&after={urllib.parse.quote(cursor)}" if cursor else ""))
+        for record in batch["items"]:
+            if have(record["gameId"]):
+                with gzip.open(path_of(record["gameId"]), "rt") as f:
+                    old = json.load(f)
+                if all("botId" in s for s in old["seats"]):
+                    continue
+                keep(record)
+                rewritten += 1
+        if not batch.get("next") or not batch["items"]:
+            break
+        cursor = batch["next"]
+        REFRESH_CURSOR.write_text(cursor)
+    return rewritten
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--owner", default="Harley", help="whose bots' games to collect (default: Harley)")
     parser.add_argument("--bot", action="append", default=[],
                         help="also this bot's games, newest first, at most --max new ones (repeatable)")
     parser.add_argument("--all", action="store_true", help="also the arena's other games, oldest first")
+    parser.add_argument("--refresh-ids", action="store_true",
+                        help="download again, from the export, the kept games whose seats carry no botId")
     parser.add_argument("--max", type=int, default=1000, help="with --bot or --all, at most this many new games in this run")
     args = parser.parse_args()
+    if args.refresh_ids:
+        print(f"{refresh_ids(10 ** 9)} games downloaded again with their bots' ids")
     for bot in our_bots(args.owner):
-        print(f"{bot}: {collect_bot(bot)} new games")
+        print(f"{bot['bot']}: {collect_bot(bot['bot'])} new games")
     for bot in args.bot:
         print(f"{bot}: {collect_bot(bot, args.max)} new games")
     if args.all:

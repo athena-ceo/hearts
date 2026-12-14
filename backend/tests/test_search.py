@@ -119,30 +119,6 @@ def test_it_keeps_within_its_work_budget():
 # ---- the network's arithmetic and the play-outs in C (arena/hnet.c), held to the Python ones --------------------------
 
 @pytest.fixture(scope="module")
-def hnet(tmp_path_factory):
-    """arena/hnet.c compiled for this Python, as our arena programs build it in (no fused multiply-adds)."""
-    import importlib.util
-    import subprocess
-    import sys
-    import sysconfig
-    from pathlib import Path
-
-    source = Path(__file__).resolve().parents[2] / "arena" / "hnet.c"
-    target = tmp_path_factory.mktemp("hnet") / ("_hnet" + sysconfig.get_config_var("EXT_SUFFIX"))
-    compiler = (sysconfig.get_config_var("CC") or "cc").split()[0]
-    flags = ["-O2", "-ffp-contract=off", "-shared", "-fPIC", "-I", sysconfig.get_paths()["include"]]
-    if sys.platform == "darwin":
-        flags += ["-undefined", "dynamic_lookup"]
-    done = subprocess.run([compiler, *flags, str(source), "-o", str(target)], capture_output=True, text=True)
-    if done.returncode:
-        pytest.fail(f"arena/hnet.c does not compile with {compiler}: {done.stderr}")
-    spec = importlib.util.spec_from_file_location("_hnet", target)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="module")
 def both(hnet):
     """(plain Python weights, weights computed by hnet.c) of HeartsNet 2."""
     import hearts.players.network as network
@@ -152,9 +128,7 @@ def both(hnet):
     network._hnet, search._hnet = hnet, hnet
     try:
         native = network.Weights(name="HEARTSNET-2")
-        hnet.layout(tuple(getattr(search.features, name) for name in (
-            "HAND", "PLAYED", "MY_PASSED", "RECEIVED", "TRICK", "TRICK_COUNT", "WINNING", "VOIDS", "TAKEN", "BROKEN",
-            "FIRST", "QUEEN_GONE", "TRICK_NUMBER", "DIRECTION", "PHASE", "HAS_POINTS", "LEGAL", "SCORE", "PLACE")))
+        hnet.layout(tuple(getattr(search.features, name) for name in search.LAYOUT))
         yield plain, native
     finally:
         network._hnet, search._hnet = None, None
@@ -187,3 +161,72 @@ def test_a_play_out_in_c_is_the_python_one_card_for_card(both, views):
                 assert c.play_out_in_c(view, hands, card, public) == python.play_out(view, hands, card, public)
                 compared += 1
     assert compared > 100
+
+
+@pytest.mark.parametrize("hidden", [256, 384])
+def test_a_play_out_in_c_reads_the_deductions_as_the_python_one_does(hnet, views, tmp_path, hidden):
+    """A network that reads every input of network_features (HeartsNet 3's deductions, my cards against those out, the
+    queen's), as wide as HeartsNet or wider: HeartsNet 2 with random weights added for the new inputs and units, so
+    every one of them changes what it plays."""
+    from array import array
+    import sys
+    import hearts.players.network as network
+    import hearts.players.search as search
+    from hearts.players import network_features as f
+
+    values = array("f")
+    values.frombytes(network.weights_file("HEARTSNET-2"))
+    if sys.byteorder == "little":
+        values.byteswap()
+    old, narrow = network.inputs_of(len(values)), network.HIDDEN
+    rng = random.Random(3)
+    noise = lambda count: [rng.gauss(0, 0.3) for _ in range(count)]  # noqa: E731
+    at = 0
+    layers = []
+    for rows, columns in network.shapes(old, narrow):
+        layers.append(([values[at + r * columns:at + (r + 1) * columns] for r in range(rows)],
+                       values[at + rows * columns:at + rows * columns + rows]))
+        at += rows * columns + rows
+    grown = array("f")
+    (w1, b1), (w2, b2), (w3, b3) = layers
+    for r in range(hidden):
+        grown.extend((list(w1[r]) + noise(f.SIZE - old)) if r < narrow else noise(f.SIZE))
+    grown.extend(list(b1) + noise(hidden - narrow))
+    for r in range(hidden):
+        grown.extend((list(w2[r]) + noise(hidden - narrow)) if r < narrow else noise(hidden))
+    grown.extend(list(b2) + noise(hidden - narrow))
+    for r in range(52):
+        grown.extend(list(w3[r]) + noise(hidden - narrow))
+    grown.extend(b3)
+    if sys.byteorder == "little":
+        grown.byteswap()
+    path = tmp_path / "HEARTSNET-WIDE"
+    path.write_bytes(grown.tobytes())
+
+    plain = network.Weights(path=path)
+    assert (plain.inputs, plain.hidden) == (f.SIZE, hidden)
+    network._hnet, search._hnet = hnet, hnet
+    try:
+        native = network.Weights(path=path)
+        hnet.layout(tuple(getattr(f, name) for name in search.LAYOUT))
+        python, c = Search(weights=plain), Search(weights=native)
+        compared = changed = 0
+        for view, _ in views[::4]:
+            if len(view["legal"]) < 2 or len(view.get("history") or []) > 11:
+                continue
+            x, legal = encode(view)
+            assert native.scores(x, legal) == plain.scores(x, legal)
+            inference = from_view(view)
+            public = Public(view.get("history") or [])
+            others = inference.deal(rng)
+            hands = {view["seat"]: list(view["hand"])}
+            for o in range(3):
+                hands[(view["seat"] + o) % 4 + 1] = others[o]
+            for card in view["legal"][:3]:
+                assert c.play_out_in_c(view, hands, card, public) == python.play_out(view, hands, card, public)
+                compared += 1
+            narrow = encode(view, inputs=f.DEDUCED)[0]
+            changed += plain.scores(narrow, legal) != plain.scores(x, legal)
+        assert compared > 50 and changed > 10
+    finally:
+        network._hnet, search._hnet = None, None

@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v5 (Harley, 2026-12-12): Expert v4, quicker to see a moon coming, in the spirit of Killer Hearts (a rules
+# program of the 1990s, read in brianberns/Hearts; nothing is copied).  This file holds only what v5 adds; every rule
+# of expert-v2.rules, expert-v3.rules and expert-v4.rules still applies.
+#
+# The 1986 rules grow their suspicion by 0.2 for each trick with points that an opponent alone takes, so it takes four
+# such tricks to reach the trigger happiness of 0.5: by then the moon is usually made.  Killer Hearts suspects a moon as
+# soon as one opponent alone has points, and is sure of it when that opponent has 8 or more, or once ten tricks are
+# gone.  In Graybeard's arena games one hand in three lost to a moon could have been saved by a single other card,
+# mostly in tricks 2 to 8, mostly while it was still Minimizing.
+
+rule ote.many.points.alone in opponent.trick.evaluation weight 100
+  reason "The only player with points, and 8 or more of them: probably shooting."
+  when
+    the opponent won the trick
+    the number of players with points is 1
+    the points the opponent has taken are at least the points alone that show a moon
+  then the opponent is shooting with certainty 0.5
+
+rule ote.late.points.alone in opponent.trick.evaluation weight 100
+  reason "The only player with points this late in the deal: probably shooting."
+  when
+    the number of players with points is 1
+    the points the opponent has taken are above 0
+    the trick number is at least the trick from which points alone show a moon
+  then the opponent is shooting with certainty 0.5
+
+parameter MoonPointsAlone: the points alone that show a moon = 8
+parameter MoonTrickAlone: the trick from which points alone show a moon = 10
+# In the play-outs, the opponent these rules suspect of shooting goes for the moon while it still can (playout.py,
+# shoot), so that the look ahead sees what a card that can still stop it is worth.  Letting the 1986 stopping rules
+# (eclipse.*) choose the card instead, with the look ahead silent, lost 2 first places in 100 at home.
+parameter ImaginedShooter: in the play-outs, the suspected shooter goes for the moon (1), the likeliest shooter does in a share of them as large as its certainty (2), or nobody does (0) = 1

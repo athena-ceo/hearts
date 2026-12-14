@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Athena Decision Systems SAS.
-"""Train HeartsNet 2 by self-play on whole games to 100 under the Hearts Bot Arena's rules (std-1), with no search:
-masked policy, PPO, on the simulator (docs/design/heartsnet-2.md; Harley, 2026-11-30).
+"""Train HeartsNet 2 and 3 by self-play on whole games to 100 under the Hearts Bot Arena's rules (std-1), with no
+search: masked policy, PPO, on the simulator (docs/design/heartsnet-2.md; Harley, 2026-11-30; HeartsNet 3, the hand
+deductions: docs/design/arena-ava-study.md, Harley, 2026-12-04).
 
     selfplay/.venv/bin/python selfplay/train.py --name h2 --hours 12 --workers 12 \\
         --opponent out/imitate/HEARTSNET-AVA
 
 The policy starts from a network file (--start, by default today's HeartsNet): its first layer gains the columns of
-the score inputs (hearts/players/network_features.py), set to zero, so it plays exactly as that network at first.  The
-value of a position is a separate network, trained alone for --value-warmup iterations before the policy moves.  The
-score's columns and the value network learn at --score-lr, the policy's trained weights at the slower --lr.
+the inputs that network does not read (hearts/players/network_features.py), set to zero, so it plays exactly as that
+network at first.  The value of a position is a separate network, trained alone for --value-warmup iterations before
+the policy moves.  The new columns and the value network learn at --score-lr, the policy's trained weights at the
+slower --lr.
 
 A game is pure self-play (every seat learns) or one learning seat among opponents drawn seat by seat: its own past
-versions, the frozen networks (HeartsNet and each --opponent), and the simple duck and random bots.  Some games start
+versions, the frozen networks (--judge and each --opponent), and the simple duck and random bots.  Some games start
 from a random score in mid-course, so that close endings come up often.  The reward is the margin of each deal, minus
 (my score - the others' average) / 26, paid trick by trick with a correction at the end of the deal for moons, plus
---first-bonus at the end of the game for first place.
+--first-bonus at the end of the game for first place.  With --first-scale, each deal pays instead what it changed in my
+chance of finishing first, read from the score sheet (Graybeard's, hearts/players/data/SCORESHEET.json) and certain when
+the game ends, times --first-scale: what the arena counts, and nothing else (Harley, 2026-12-13); the tricks keep paying
+the margin as they go, taken back at the end of the deal, so that they only guide.
 
-Every --evaluate-every iterations: games on fixed seeds, the network greedy in each seat in turn against three
-HeartsNets (where HeartsNet itself comes first in exactly 25% of the games).  Writes to out/selfplay/NAME: log.csv,
+Every --evaluate-every iterations: games on fixed seeds, the network greedy in each seat in turn against three of
+--judge (HeartsNet by default, which comes first in exactly 25% of its own games).  Writes to out/selfplay/NAME: log.csv,
 latest.pt (resumes from it), best (the best evaluation so far) and iter-N, in HeartsNet's file format.
 """
 import argparse
@@ -40,6 +45,7 @@ from netfile import read_weights, write_weights  # noqa: E402
 
 from hearts.players import network_features as features  # noqa: E402
 from hearts.players.network import HIDDEN, weights_file  # noqa: E402
+from hearts.players.expert.playout import outcome  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCALE = np.ones(features.SIZE, dtype=np.float32)
@@ -54,17 +60,18 @@ def mlp(inputs, outputs):
 
 
 class Policy(nn.Module):
-    """HeartsNet's shape, its first layer in two parts so that the score's columns (NEW, from features.SCORE on) can
-    learn faster than the rest, which starts trained."""
+    """HeartsNet's shape, `hidden` units wide, its first layer in two parts so that the new columns (from `known` on,
+    the inputs the starting network did not read) can learn faster than the rest, which starts trained."""
 
-    def __init__(self):
+    def __init__(self, known, hidden=HIDDEN):
         super().__init__()
-        self.old = nn.Linear(features.SCORE, HIDDEN)
-        self.new = nn.Linear(features.SIZE - features.SCORE, HIDDEN, bias=False)
-        self.rest = nn.Sequential(nn.ReLU(), nn.Linear(HIDDEN, HIDDEN), nn.ReLU(), nn.Linear(HIDDEN, 52))
+        self.known = known
+        self.old = nn.Linear(known, hidden)
+        self.new = nn.Linear(features.SIZE - known, hidden, bias=False)
+        self.rest = nn.Sequential(nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 52))
 
     def forward(self, x):
-        return self.rest(self.old(x[:, :features.SCORE]) + self.new(x[:, features.SCORE:]))
+        return self.rest(self.old(x[:, :self.known]) + self.new(x[:, self.known:]))
 
     def layers(self):
         first = torch.cat([self.old.weight, self.new.weight], 1)
@@ -75,23 +82,32 @@ class Policy(nn.Module):
 class Net(nn.Module):
     """The policy and a value network beside it."""
 
-    def __init__(self):
+    def __init__(self, known, hidden=HIDDEN):
         super().__init__()
-        self.policy = Policy()
+        self.policy = Policy(known, hidden)
         self.value = mlp(features.SIZE, 1)
 
-    def start_from(self, layers):
-        """The policy's weights from a network file, the columns it lacks (the score) at zero."""
+    def start_from(self, layers, seed=0):
+        """The policy's weights from a network file, the columns it lacks at zero.  If this policy is wider, the extra
+        units get small random weights in and none out, so it plays exactly as the file's network and they can learn."""
         (w, b), rest = layers[0], layers[1:]
+        narrow = w.shape[0]
+        g = torch.Generator().manual_seed(seed)
         with torch.no_grad():
-            self.policy.old.weight.copy_(torch.tensor(w[:, :features.SCORE]))
-            self.policy.old.bias.copy_(torch.tensor(b))
+            for layer in (self.policy.old, *self.policy.rest[1::2]):
+                layer.weight.copy_(torch.randn(layer.weight.shape, generator=g) * 0.01)
+                layer.bias.zero_()
+            self.policy.old.weight[:narrow].copy_(torch.tensor(w))
+            self.policy.old.bias[:narrow].copy_(torch.tensor(b))
             self.policy.new.weight.zero_()
-            if w.shape[1] > features.SCORE:
-                self.policy.new.weight.copy_(torch.tensor(w[:, features.SCORE:]))
-            for layer, (w, b) in zip(self.policy.rest[1::2], rest):
-                layer.weight.copy_(torch.tensor(w))
-                layer.bias.copy_(torch.tensor(b))
+            second, last = self.policy.rest[1], self.policy.rest[3]
+            (w2, b2), (w3, b3) = rest
+            second.weight[:, narrow:] = 0          # the new first-layer units feed nothing yet
+            second.weight[:narrow, :narrow].copy_(torch.tensor(w2))
+            second.bias[:narrow].copy_(torch.tensor(b2))
+            last.weight.copy_(torch.zeros_like(last.weight))   # nor do the new second-layer units
+            last.weight[:, :narrow].copy_(torch.tensor(w3))
+            last.bias.copy_(torch.tensor(b3))
 
     def forward(self, x):
         return self.policy(x), self.value(x).squeeze(-1)
@@ -125,7 +141,7 @@ class NetPlayer:
             self.pending += reward
 
     def decide(self, request, selected=()):
-        encoded, legal = features.encode(request, selected)
+        encoded, legal = features.encode(request, selected, inputs=self.policy[0][0].shape[1])
         raw = np.zeros(features.SIZE, dtype=np.uint8)
         for index, value in encoded.items():
             raw[index] = value
@@ -169,6 +185,14 @@ def first(totals, seat):
     return totals[seat] == min(totals)
 
 
+def first_chance(before, scores, seat):
+    """What a deal with these scores, from these totals, changed in this seat's chance of finishing first (1 when the
+    game ends with it first, 0 when it ends otherwise), by the score sheet."""
+    order = [seat] + [i for i in range(4) if i != seat]
+    totals, got = [before[i] for i in order], [scores[i] for i in order]
+    return (outcome(totals, [0, 0, 0, 0]) - outcome(totals, got)) / 1000
+
+
 def mid_game(rng):
     """A random score in mid-course, no one at 100 yet, and the deal number it would be at."""
     top = rng.randint(20, 95)
@@ -177,7 +201,7 @@ def mid_game(rng):
 
 def rollout(task):
     """Games with one set of weights: returns the learners' (obs, actions, logps, advantages, returns), games."""
-    policy, value, pool, frozen, games, seed, mid_share, bonus = task
+    policy, value, pool, frozen, games, seed, mid_share, bonus, first_scale = task
     rng = np.random.default_rng(seed)
     python_rng = random.Random(seed)
     batches = []
@@ -208,15 +232,17 @@ def rollout(task):
                 players[s].add_reward(now - potential[s])
                 potential[s] = now
 
-        def on_deal(scores, _totals):
+        def on_deal(scores, totals):
+            before = [t - g for t, g in zip(totals, scores)]
             for s in learners:
-                players[s].add_reward(-margin(scores, s) / 26 - potential[s])
+                paid = first_scale * first_chance(before, scores, s) if first_scale else -margin(scores, s) / 26
+                players[s].add_reward(paid - potential[s])
                 potential[s] = 0.0
 
         final = sim.play_game(players, python_rng, totals, number, on_trick, on_deal)
         for s in learners:
             player = players[s]
-            player.add_reward(bonus if first(final, s) else 0.0)
+            player.add_reward(bonus if first(final, s) and not first_scale else 0.0)
             count = len(player.actions)
             if not count:
                 continue
@@ -263,12 +289,18 @@ def main():
     parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--start", help="network file to start from (default: HeartsNet)")
+    parser.add_argument("--hidden", type=int, help="hidden units (default: the starting network's)")
+    parser.add_argument("--judge", help="network file to evaluate against, also a frozen opponent (default: HeartsNet)")
     parser.add_argument("--opponent", action="append", default=[], help="another frozen network file to play against")
     parser.add_argument("--games-per-task", type=int, default=16)
     parser.add_argument("--first-bonus", type=float, default=2.0, help="reward for first place, in deals' margins / 26")
+    parser.add_argument("--first-scale", type=float, default=0.0,
+                        help="pay each deal its change in my chance of finishing first, times this (0: the margin)")
     parser.add_argument("--mid-game", type=float, default=0.3, help="share of games started from a random score")
     parser.add_argument("--lr", type=float, default=3e-5, help="for the policy's trained weights")
-    parser.add_argument("--score-lr", type=float, default=1e-3, help="for the score's columns and the value network")
+    parser.add_argument("--score-lr", type=float, default=1e-3, help="for the value network, and the new columns")
+    parser.add_argument("--new-lr", type=float, help="for the new columns, if not --score-lr: with many inputs active "
+                        "at once (HeartsNet 3's deductions), --score-lr moves the policy too fast")
     parser.add_argument("--entropy", type=float, default=0.002)
     parser.add_argument("--value-warmup", type=int, default=20, help="iterations in which only the value learns")
     parser.add_argument("--evaluate-every", type=int, default=20)
@@ -278,14 +310,16 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
-    heartsnet = read_weights(weights_file())
+    heartsnet = read_weights(Path(args.judge).read_bytes()) if args.judge else read_weights(weights_file())
     frozen = [heartsnet] + [read_weights(Path(f).read_bytes()) for f in args.opponent]
-    model = Net()
-    model.start_from(read_weights(Path(args.start).read_bytes()) if args.start else heartsnet)
-    fast = list(model.policy.new.parameters()) + list(model.value.parameters())
+    start = read_weights(Path(args.start).read_bytes()) if args.start else heartsnet
+    model = Net(start[0][0].shape[1], args.hidden or start[0][0].shape[0])
+    model.start_from(start, args.seed)
     slow = list(model.policy.old.parameters()) + list(model.policy.rest.parameters())
+    new_lr = args.new_lr or args.score_lr
     optimizer = torch.optim.Adam([{"params": slow, "lr": args.lr, "base": args.lr},
-                                  {"params": fast, "lr": args.score_lr, "base": args.score_lr}])
+                                  {"params": list(model.value.parameters()), "lr": args.score_lr, "base": args.score_lr},
+                                  {"params": list(model.policy.new.parameters()), "lr": new_lr, "base": new_lr}])
     state = {"iteration": 0, "games": 0, "seconds": 0.0, "best": -1.0, "pool": []}
     checkpoint = out / "latest.pt"
     if checkpoint.exists():
@@ -311,7 +345,7 @@ def main():
             warming = state["iteration"] < args.value_warmup
             policy, value = model.policy.layers(), model.value_layers()
             tasks = [(policy, value, state["pool"], frozen, args.games_per_task, py_rng.randrange(2**31),
-                      args.mid_game, args.first_bonus) for _ in range(args.workers)]
+                      args.mid_game, args.first_bonus, args.first_scale) for _ in range(args.workers)]
             results = pool.map(rollout, tasks)
             obs, actions, logps, advantages, returns = [np.concatenate([r[0][i] for r in results]) for i in range(5)]
             state["games"] += sum(r[1] for r in results)

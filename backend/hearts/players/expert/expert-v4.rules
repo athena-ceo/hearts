@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v4 (Harley, 2026-12-12): Expert v3, playing for first place rather than for the fewest points.  This file holds
+# only what v4 changes; every rule of expert-v2.rules and expert-v3.rules still applies.  No neural network takes part.
+#
+# When it plays out a card, or a pass, v3 counts the points the deal would cost it.  v4 reads instead, on a score sheet,
+# how often a player in the position the deal would leave finished first in arena games: by its total against the lowest
+# of the others, and by the highest total (data/SCORESHEET.json, counted by arena/score_sheet.py).  So a deal is judged
+# by the whole game: a moon that puts it in front is worth more than the points it saves, and when it is far behind,
+# safety is worth little.  Its costs are then thousandths of a first place, and a card replaces the rules' proposal as
+# soon as it costs less.
+#
+# At home, over 2,000 games a table: 6.9 more first places in 100 than v3 against a network, a Conservative and an
+# Expert of 1986; 1.5 more against two networks and the 2026 Expert; none against three networks (-0.8 ± 1.3).
+
+parameter ScoreSheet: plays out cards and passes by the score sheet (1) rather than by my points (0) = 1
+parameter WorthChanging = 0

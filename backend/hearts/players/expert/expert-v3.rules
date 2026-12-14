@@ -1,0 +1,186 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v3 (Harley, 2026-12-10): Expert v2 with beliefs about the opponents' cards, and a look ahead that uses them.
+# This file holds only what v3 adds; every rule of expert-v2.rules still applies.  No neural network takes part.
+#
+# 1. Beliefs.  Counting says which opponent can hold each unseen card (voids, cards passed, hand sizes).  The evidence
+#    rules below then say how much likelier or less likely an opponent's plays make it that they hold a card: each
+#    multiplies its odds.  The numbers were measured on arena games, against the hands really held.
+# 2. Looking ahead.  The v2 rules propose a card.  Each legal card is then played out to the end of the deal in many
+#    deals drawn by those beliefs, every seat playing the plain rules whose weights are below, and the last tricks
+#    searched exactly (playout.py).  The proposal stands unless another card saves enough points.
+# 3. The pass, when the v2 rules don't mean to shoot: every pass of three cards is played out the same way.
+
+class opponent.trick.evidence: what an opponent's card in a finished trick says of its other cards
+class opponent.passin.evidence: what the cards I was passed say of the passer's others
+
+parameter ImaginedHands: the number of hands imagined for each card = 100
+parameter ExactTricks: the number of last tricks searched exactly = 4
+parameter WorthChanging: the points a card must save to replace the proposal = 0.3
+parameter PassFirstDeals: the deals every pass is tried in = 20
+parameter PassFirstKept: the passes kept after those = 60
+parameter PassSecondDeals: the further deals those are tried in = 100
+parameter PassSecondKept: the passes kept after those too = 12
+parameter PassLastDeals: the further deals the last passes are tried in = 400
+
+# The plain rules of the play-outs (playout.py says them in full).  On the lead, the highest score of these:
+parameter PlainLowerOut: against a lead, for each lower card out = 3
+parameter PlainHigherOut: for a lead, for each higher card out, up to three = 1
+parameter PlainLength: against a lead, for each card I hold in the suit = 1
+parameter PlainSureWinner: against leading a card nobody can beat = 20
+parameter PlainNobodyElse: against leading a suit nobody else has = 20
+parameter PlainHunt: for leading spades while the queen is out and I hold none of Q K A, for each rank = 5
+parameter PlainGuard: against leading spades while I hold Q, K or A and the queen is not played = 10
+parameter PlainQueen: against leading the queen = 30
+parameter PlainMoonPoints: the points one opponent alone must have to be stopped = 6
+parameter PlainMoonHearts: for leading hearts to stop that opponent = 20
+
+
+# ---- opponent.trick.evidence: leading
+
+rule ote.led.below.queen in opponent.trick.evidence weight 100
+  note "v3: a player who leads a spade below the queen almost certainly does not hold her (Harley)."
+  when
+    the trick number is above 1
+    the opponent led the trick
+    the queen was still out when the opponent played
+    the trick's card from the opponent is in the cards of spades lower than the queen
+  then the queen is 0.29 times as likely with the opponent
+
+rule ote.led.lower in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the trick number is above 1
+    the opponent led the trick
+  then the cards of the lead suit lower than the trick's card from the opponent are 0.71 times as likely with the opponent
+
+rule ote.led.higher in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the trick number is above 1
+    the opponent led the trick
+  then the cards of the lead suit higher than the trick's card from the opponent are 0.75 times as likely with the opponent
+
+rule ote.led.others in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the trick number is above 1
+    the opponent led the trick
+  then the cards outside the lead suit are 1.31 times as likely with the opponent
+
+
+# ---- opponent.trick.evidence: following under the trick
+
+rule ote.kept.queen.under in opponent.trick.evidence weight 100
+  note "v3: the queen would have gone under the king or the ace."
+  when
+    the opponent ducked
+    the queen was still out when the opponent played
+    the card to beat for the opponent is in the cards of spades higher than the queen
+  then the queen is 0.17 times as likely with the opponent
+
+rule ote.ducked.between in opponent.trick.evidence weight 90
+  note "v3: a player ducks with the highest card that will."
+  when the opponent ducked
+  then the cards between the trick's card from the opponent and the card to beat for the opponent are 0.38 times as likely with the opponent
+
+rule ote.ducked.lower in opponent.trick.evidence weight 90
+  note "v3"
+  when the opponent ducked
+  then the cards of the lead suit lower than the trick's card from the opponent are 0.73 times as likely with the opponent
+
+rule ote.ducked.above in opponent.trick.evidence weight 90
+  note "v3"
+  when the opponent ducked
+  then the cards of the lead suit higher than the card to beat for the opponent are 0.64 times as likely with the opponent
+
+
+# ---- opponent.trick.evidence: going over the trick
+
+rule ote.over.lower in opponent.trick.evidence weight 90
+  note "v3: a player who goes over has often nothing lower."
+  when
+    the opponent went over
+    the opponent did not play last
+  then the cards of the lead suit lower than the card to beat for the opponent are 0.49 times as likely with the opponent
+
+rule ote.over.between in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent went over
+    the opponent did not play last
+  then the cards between the card to beat for the opponent and the trick's card from the opponent are 0.62 times as likely with the opponent
+
+rule ote.over.higher in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent went over
+    the opponent did not play last
+  then the cards of the lead suit higher than the trick's card from the opponent are 0.6 times as likely with the opponent
+
+rule ote.last.lower in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent went over
+    the opponent played last
+  then the cards of the lead suit lower than the card to beat for the opponent are 0.66 times as likely with the opponent
+
+rule ote.last.between in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent went over
+    the opponent played last
+  then the cards between the card to beat for the opponent and the trick's card from the opponent are 0.59 times as likely with the opponent
+
+rule ote.last.higher in opponent.trick.evidence weight 90
+  note "v3: last to play, a player who must win wins with the highest."
+  when
+    the opponent went over
+    the opponent played last
+  then the cards of the lead suit higher than the trick's card from the opponent are 0.49 times as likely with the opponent
+
+
+# ---- opponent.trick.evidence: unable to follow
+
+rule ote.kept.queen.void in opponent.trick.evidence weight 100
+  note "v3: the queen goes at the first chance."
+  when
+    the trick number is above 1
+    the opponent could not follow
+    the queen was still out when the opponent played
+    the trick's card from the opponent is not the queen
+  then the queen is 0.36 times as likely with the opponent
+
+rule ote.threw.heart in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent could not follow
+    the trick's card from the opponent is in the cards of hearts
+  then the cards of hearts higher than the trick's card from the opponent are 0.45 times as likely with the opponent
+
+rule ote.threw.other in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent could not follow
+    let the card be the trick's card from the opponent
+    the card is not in the cards of hearts
+    the card is not the queen
+  then the cards of the suit of the card higher than the card are 0.6 times as likely with the opponent
+
+rule ote.threw.lower in opponent.trick.evidence weight 90
+  note "v3"
+  when
+    the opponent could not follow
+    let the card be the trick's card from the opponent
+  then the cards of the suit of the card lower than the card are 0.84 times as likely with the opponent
+
+
+# ---- opponent.passin.evidence
+
+rule ope.kept.higher in opponent.passin.evidence weight 90
+  note "v3: a player passes from the top.  Counted once for each card passed."
+  then the cards higher in their suit than each card I was passed are 0.44 times as likely with the opponent
+
+rule ope.kept.lower in opponent.passin.evidence weight 90
+  note "v3: and shortens the suits it passes.  Counted once for each card passed."
+  then the cards lower in their suit than each card I was passed are 0.57 times as likely with the opponent

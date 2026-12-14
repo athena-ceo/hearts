@@ -81,7 +81,19 @@ TRACE = """\
 import sys
 sys.path[:0] = [{backend!r}, {tests!r}]
 from arena_referee import play_both
-from hearts.players import BOT_KINDS, EXPERIMENTS
+from hearts.players import BOT_KINDS, EXPERIMENTS, belief, search
+from hearts.players import expert
+_init = search.Search.__init__
+def small(self, *args, **kwargs):  # the same code paths with a few play-outs: in plain Python a full budget takes hours
+    _init(self, *args, **kwargs)
+    self.per_move, self.per_deal = min(self.per_move, 40), min(self.per_deal, 200)
+search.Search.__init__ = small
+_guesses, belief.guesses = belief.guesses, lambda inference, chances, count, seed: _guesses(inference, chances, 3, seed) * count
+belief.BeliefNet.chances = lambda self, *seen: [1 / 3] * 156
+for rules in (getattr(expert, name) for name in expert.__all__ if name.startswith("RULES_V")):
+    if "ImaginedHands" in rules.parameters:  # the rule sets that look ahead
+        rules.parameters.update(ImaginedHands=2, ExactTricks=2, PassFirstDeals=1, PassFirstKept=2, PassSecondDeals=1,
+                                PassLastDeals=1)
 kinds = sorted(BOT_KINDS)
 for kind in kinds + sorted(EXPERIMENTS):
     for others in ([kind] * 3, [k for k in kinds if k != kind][:3]):
@@ -124,11 +136,35 @@ def code_of(path, name):
     return marshal.dumps(compile(path.read_bytes(), filename, "exec", dont_inherit=True))
 
 
-def data_files():
+NETWORKS = """\
+import pkgutil, sys
+sys.path[:0] = [{backend!r}]
+from hearts.players import make_bot
+read = []
+get_data = pkgutil.get_data
+def recorded(package, name):
+    read.append(name.rpartition("/")[2])
+    return get_data(package, name)
+pkgutil.get_data = recorded
+make_bot({kind!r})
+print(*read)
+"""
+
+
+def networks_for(kind):
+    """The network files a player of this kind reads: a program carries only those (each network is about a
+    megabyte, and a smaller module uploads more reliably)."""
+    script = NETWORKS.format(backend=str(BACKEND), kind=kind)
+    return set(subprocess.run([sys.executable, "-I", "-S", "-c", script], check=True, capture_output=True,
+                              text=True).stdout.split())
+
+
+def data_files(kind):
+    networks = networks_for(kind)
     files = {}
     for pattern in DATA:
         for path in sorted(BACKEND.glob(pattern)):
-            if path.is_file():
+            if path.is_file() and (not path.name.startswith(("HEARTSNET", "BELIEF")) or path.name in networks):
                 files[f"/bundle/{path.relative_to(BACKEND)}"] = path.read_bytes()
     return files
 
@@ -171,7 +207,7 @@ def build(kind, name):
     bootstrap = BOOTSTRAP.format(ours=ours, kind=kind)
     entries = [(n, code_of(p, n), pkg) for n, (p, pkg) in sorted(found.items())]
     entries.append(("_arena_main", marshal.dumps(compile(bootstrap, "<frozen _arena_main>", "exec")), False))
-    files = data_files()
+    files = data_files(kind)
     entries.append(("_arena_files", marshal.dumps(compile(f"FILES = {files!r}\n", "<frozen _arena_files>", "exec")),
                     False))
     (work / "frozen.c").write_text(frozen_c(entries))
@@ -181,16 +217,18 @@ def build(kind, name):
     flags = ["--target=wasm32-wasip1", "-O2", *includes]
     run(clang, *flags, "-c", REPO / "arena" / "main.c", "-o", work / "main.o")
     run(clang, *flags, "-c", work / "frozen.c", "-o", work / "frozen.o")
-    # No fused multiply-adds, so the network's sums are Python's to the last bit (hnet.c).
-    run(clang, *flags, "-ffp-contract=off", "-c", REPO / "arena" / "hnet.c", "-o", work / "hnet.o")
+    # No fused multiply-adds, so the network's sums are Python's to the last bit (hnet.c); vector instructions (four
+    # floats at once) for the play-outs' network, which change no result: each sum keeps its order.
+    run(clang, *flags, "-O3", "-msimd128", "-ffp-contract=off", "-c", REPO / "arena" / "hnet.c", "-o", work / "hnet.o")
+    run(clang, *flags, "-O3", "-ffp-contract=off", "-c", REPO / "arena" / "hrules.c", "-o", work / "hrules.o")
     raw = work / f"{name}.raw.wasm"
     run(clang, "--target=wasm32-wasip1", "-z", "stack-size=16777216", "-Wl,--stack-first",
-        "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", work / "hnet.o",
+        "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", work / "hnet.o", work / "hrules.o",
         WASI / "libpython3.14.a",
         *link_flags())
     out = OUT / f"{name}.wasm"
     run("wasm-opt", "-Oz", "--strip-debug", "--strip-producers", "--enable-bulk-memory", "--enable-sign-ext",
-        "--enable-nontrapping-float-to-int", "--enable-mutable-globals", raw, "-o", out)
+        "--enable-nontrapping-float-to-int", "--enable-mutable-globals", "--enable-simd", raw, "-o", out)
     code = sum(len(c) for _, c, _ in entries)
     print(f"{out.relative_to(REPO)}: {out.stat().st_size:,} bytes; {len(entries)} modules, {code:,} bytes of them; "
           f"{sum(len(b) for b in files.values()):,} bytes of data")

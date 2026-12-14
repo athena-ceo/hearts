@@ -15,7 +15,7 @@ from array import array
 from hearts import DECK
 
 from .base import Player, Thought
-from .network_features import SCALED, encode
+from .network_features import SCALED, WIDTHS, encode
 
 # Built into our arena programs (arena/hnet.c): the same calculation, which search.py needs to afford its look-ahead.
 try:
@@ -23,21 +23,29 @@ try:
 except ImportError:
     _hnet = None
 
-HIDDEN = 256
+HIDDEN = 256          # HeartsNet's, and every network's until 2026-12-06
+WIDER = (384, 512)    # the other hidden sizes a network file may have (arena/hnet.c holds up to 512)
 
 
-def shapes(inputs):
-    """Each layer's (rows, columns): HeartsNet reads 512 inputs, HeartsNet 2 also the score (network_features)."""
-    return [(HIDDEN, inputs), (HIDDEN, HIDDEN), (52, HIDDEN)]
+def shapes(inputs, hidden=HIDDEN):
+    """Each layer's (rows, columns): HeartsNet reads 512 inputs, HeartsNet 2 also the score, HeartsNet 3 the deductions (network_features)."""
+    return [(hidden, inputs), (hidden, hidden), (52, hidden)]
+
+
+def shape_of(count):
+    """(inputs, hidden size) of a network file of `count` floats: the hidden size whose layers leave a number of inputs
+    that a network reads (the width of network_features up to the end of one of its blocks)."""
+    for hidden in (HIDDEN, *WIDER):
+        rest = hidden + hidden * hidden + hidden + 52 * hidden + 52
+        inputs, extra = divmod(count - rest, hidden)
+        if not extra and inputs in WIDTHS:
+            return inputs, hidden
+    raise ValueError("unexpected size for the network file")
 
 
 def inputs_of(count):
     """How many inputs a network file of `count` floats reads."""
-    rest = HIDDEN + HIDDEN * HIDDEN + HIDDEN + 52 * HIDDEN + 52
-    inputs, extra = divmod(count - rest, HIDDEN)
-    if extra or inputs <= 0:
-        raise ValueError("unexpected size for the network file")
-    return inputs
+    return shape_of(count)[0]
 
 
 SHAPES = shapes(512)
@@ -56,20 +64,38 @@ class Weights:
         values.frombytes(raw)
         if sys.byteorder == "little":
             values.byteswap()
-        self.inputs = inputs_of(len(values))
+        self.inputs, self.hidden = shape_of(len(values))
         scale = [SCALED.get(i, 1.0) for i in range(self.inputs)]
-        self.native = _hnet.load(values, self.inputs, scale) if _hnet else None
-        values = values.tolist()
-        self.layers, at = [], 0
-        for rows, columns in shapes(self.inputs):
-            weights = [values[at + r * columns:at + (r + 1) * columns] for r in range(rows)]
-            at += rows * columns
-            bias = values[at:at + rows]
-            at += rows
-            self.layers.append((weights, bias))
-        assert at == len(values), "unexpected size for the network file"
-        # The first two layers by columns too, to add only the columns of the inputs that aren't zero (in Python only).
-        self.columns = None if self.native else [[list(c) for c in zip(*w)] for w, _ in self.layers[:2]]
+        self.native = _hnet.load(values, self.inputs, scale, self.hidden) if _hnet else None
+        # The weights as Python lists only when they are read (where hnet.c is not built in, and the tests): in an arena
+        # program, which has the C copy, they would cost tens of megabytes of its 64 MiB (2026-12-14: two networks and
+        # the belief network ran it out of memory at start-up).
+        self._values = values
+        self._layers = None
+        self._columns = None
+
+    @property
+    def layers(self):
+        """Each layer's (weights by rows, biases), as Python floats."""
+        if self._layers is None:
+            values = self._values.tolist()
+            layers, at = [], 0
+            for rows, columns in shapes(self.inputs, self.hidden):
+                weights = [values[at + r * columns:at + (r + 1) * columns] for r in range(rows)]
+                at += rows * columns
+                bias = values[at:at + rows]
+                at += rows
+                layers.append((weights, bias))
+            assert at == len(values), "unexpected size for the network file"
+            self._layers = layers
+        return self._layers
+
+    @property
+    def columns(self):
+        """The first two layers by columns too, to add only the columns of the inputs that aren't zero (Python only)."""
+        if self._columns is None:
+            self._columns = [[list(c) for c in zip(*w)] for w, _ in self.layers[:2]]
+        return self._columns
 
     def scores(self, x, legal):
         """The output for each legal card index, from the encoded inputs {index: raw value}: two layers of ReLU, then a
@@ -87,13 +113,42 @@ class Weights:
         weights, bias = self.layers[2]
         return [sum(map(operator.mul, weights[k], hidden)) + bias[k] for k in legal]
 
+    def scores32(self, x, legal):
+        """scores() as the look-ahead's play-outs compute it in C (arena/hnet.c, hidden32 and output32): in single
+        precision, every product and every sum rounded to float, in the same order.  Slow; the reference the C is
+        held to (tests/test_search.py), and the play-outs where hnet.c is not built in."""
+        (_, b1), (_, b2), (w3, b3) = self.layers
+        first, second = self.columns
+        h1 = array("f", b1)
+        for index, value in sorted(x.items()):
+            if index < self.inputs and value:
+                v = _f32(_f32(value) * _f32(SCALED.get(index, 1.0)))
+                h1 = array("f", map(operator.add, h1, array("f", [v * w for w in first[index]])))
+        h2 = array("f", b2)
+        for k, v in enumerate(h1):
+            if v > 0:
+                h2 = array("f", map(operator.add, h2, array("f", [v * w for w in second[k]])))
+        h2 = [v if v > 0 else 0.0 for v in h2]
+        out = []
+        for card in legal:
+            total = 0.0
+            for h, w in zip(h2, w3[card]):
+                total = _f32(total + _f32(h * w))
+            out.append(_f32(total + b3[card]))
+        return out
+
     def shares(self, request, selected=()):
-        x, legal = encode(request, selected)
+        x, legal = encode(request, selected, inputs=self.inputs)
         scores = self.scores(x, legal)
         top = max(scores)
         weights = [math.exp(s - top) for s in scores]
         total = sum(weights)
         return {DECK[i]: w / total for i, w in zip(legal, weights)}
+
+
+def _f32(value):
+    """value rounded to single precision (a product or a sum of two floats rounded once, as C computes it in float)."""
+    return array("f", (value,))[0]
 
 
 _shared = {}

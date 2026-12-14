@@ -36,7 +36,8 @@ class Hand:
 @dataclass
 class Game:
     id: int
-    bots: list                       # by seat: the bot's name
+    bots: list                       # by seat: the bot's name, as the arena gave it when the game was collected
+    bot_ids: list                    # by seat: the bot's permanent id, kept through versions and renames
     versions: list
     final: list                      # final scores, by seat
     winner: int | None               # the winning seat, or None after a forfeit
@@ -44,8 +45,9 @@ class Game:
     hands: list
     ratings: list                    # by seat: {"before", "after", "change"}, None for a bot not yet rated
 
-    def seat_of(self, bot):
-        return self.bots.index(bot) + 1 if bot in self.bots else None
+    def seat_of(self, bot_id):
+        """The seat of the bot with this permanent id, or None.  A name would miss a renamed bot's earlier games."""
+        return self.bot_ids.index(bot_id) + 1 if bot_id in self.bot_ids else None
 
     def place(self, seat):
         """1 for the winner; then by final score, ties sharing the better place."""
@@ -99,6 +101,7 @@ def read(record):
             if deal_scores(taken, moon="adds") != hand.points:
                 raise RecordError(f"game {record['gameId']}: hand {hand.number} doesn't score as std-1 does")
     winner = record.get("winner")
-    return Game(id=record["gameId"], bots=[s["bot"] for s in seats], versions=[s.get("version") for s in seats],
+    return Game(id=record["gameId"], bots=[s["bot"] for s in seats],
+                bot_ids=[s.get("botId") for s in seats], versions=[s.get("version") for s in seats],
                 final=[s.get("finalScore") for s in seats], winner=None if winner is None else winner + 1,
                 forfeit=record.get("forfeit"), hands=hands, ratings=[s.get("rating") for s in seats])

@@ -68,3 +68,24 @@ def test_the_moon_rules():
     assert deal_scores([3, 13, 10, 0], moon="adds") == [3, 13, 10, 0] == deal_scores([3, 13, 10, 0])
     with pytest.raises(ValueError):
         deal_scores([26, 0, 0, 0], moon="sun")
+
+
+def test_a_bot_is_found_by_its_permanent_id_whatever_its_name():
+    """The arena keeps a bot's id through versions and renames (2026-12-11): a game is searched by id, and a renamed
+    bot's earlier games, which may carry the former name, are still its own."""
+    record = copy.deepcopy(records()[0])
+    for i, seat in enumerate(record["seats"]):
+        seat["botId"] = 700 + i
+    record["seats"][2]["bot"] = "a former name"
+    game = read(record)
+    assert game.bot_ids == [700, 701, 702, 703]
+    assert game.seat_of(702) == 3
+    assert game.seat_of("a former name") is None
+    assert game.seat_of(999) is None
+
+
+def test_a_game_collected_before_bots_had_ids_reads_with_no_id():
+    record = copy.deepcopy(records()[0])
+    for seat in record["seats"]:
+        seat.pop("botId", None)
+    assert read(record).bot_ids == [None] * 4

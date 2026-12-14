@@ -41,6 +41,94 @@
   and judged by the chance of finishing first (`data/WINCHANCE.json`, fitted on the arena's games). At home, with no
   limit, +2.8 ± 1.3 first places per 100 games against three HeartsNet 2; within the arena's allowance (a budget in
   network calls that cannot be exceeded) +1.1 ± 1.0 so far.
+- **HeartsNet 3's inputs: what can be deduced of the hidden hands** (`network_features.py`, 872 inputs; option C of
+  the Ava study, Harley's go-ahead): cards each opponent cannot hold or surely holds, its fewest and most cards of
+  each suit, who surely holds a suit's highest card, and who has taken every point so far. `encode(inputs=…)`
+  computes them only for a network that reads them, so HeartsNet and HeartsNet 2 are unchanged.
+  `inference.bounds` is cached. `selfplay/train.py` starts from any network file (only the columns it lacks are new)
+  and is judged with `--judge`. Training run `h3` started (24 hours). Heartthrob v2 (the look-ahead) entered at the
+  arena by Harley.
+- **My cards against those still out, and the queen of spades** (`network_features.RELATIVE`, then `COVER`: 991 inputs; Harley,
+  2026-12-05): for each card I hold, how many of its suit still out are higher and lower; my sure losers in each
+  suit; whether I hold the queen, whether it is the top spade left, the spades out above and below it. Computed at
+  the pass as in play; and against which opponent my queen surely loses (it holds a bare ace, a bare king, or the two
+  alone). Held to the real hands by `test_network_deductions.py`. `train.py --new-lr` lets new columns
+  learn at their own rate. Ava, studied: beats Heartthrob head to head through the queen, which Heartthrob keeps until
+  it must lead it; Expert passing, more spade passing, a pass search and a queen look-ahead gained nothing at home.
+- **The look-ahead's C play-outs read every input** (`hnet.c`: `encode_deduced`, a port of `inference.bounds`, and
+  `encode_relative`; `search.LAYOUT` tells it where each group sits): a network of 991 inputs plays out in C card for
+  card as in Python (`test_search.py`, with a network whose new columns are random, checked to fail when either block
+  is left out). The deductions now read the running record of finished tricks (`inference.from_record`), as play-outs
+  keep it. A play-out costs about 15–27% more time at home than with HeartsNet 2.
+- **`network-4-search`**: the look-ahead on HeartsNet 4 (`data/HEARTSNET-4`, run `h4`: deductions, my cards against
+  those out and the queen's inputs, trained against the Ava replicas), with 1,400 calls a move and 7,200 a hand so its
+  heavier play-outs stay within the arena's fuel (at most 76% of a move's on its runner). +1.3 ± 0.8 first places per
+  100 games over Heartthrob v2 at home against HeartsNet 2, +0.5 ± 0.9 against the Ava replicas.
+- **Wider networks**: a network file's hidden size (256, 384 or 512) follows from its size (`network.shape_of`,
+  `network_features.WIDTHS`); `hnet.c` takes it from the file (up to 512); `train.py --hidden` widens the starting
+  network with new units that feed nothing yet, so it starts playing exactly as it did. `Search(every_deal=True)`
+  looks ahead in every deal, not only one the game can end in.
+- **Single-precision play-outs, built with vector instructions** (`hnet.c` `hidden32`/`output32`, every product and
+  sum rounded to float in a fixed order; `build.py` `-O3 -msimd128 -ffp-contract=off`, `wasm-opt --enable-simd`;
+  Python twin `Weights.scores32`, held card for card by `test_search.py`; `Weights.scores` unchanged for the plain
+  player). A play-out costs 2.5× less fuel: Heartthrob v2's look-ahead now uses 29% of a move's fuel instead of 72%.
+- **`network-2-search-3`, proposed as Heartthrob v3** (Harley, 2026-12-09: build and deploy the recommended one): the
+  look-ahead on HeartsNet 2 in every deal, 4,200 calls a move and 21,600 a hand, and from trick 8 (`Search(late=7,
+  late_deals=200)`) on leads too and over more deals. At home, 3,000 new games: +2.5 ± 0.7 first places per 100 over
+  Heartthrob v2 against three HeartsNet 2, +2.9 ± 0.7 against the Ava replicas. On the arena's runner (24 games) at
+  most 81% of a move's fuel and 80% of a hand's, no forfeit. Entered by Harley as Heartthrob v3 (sha256 54f5fbd2…). The same settings on HeartsNet 4 (`network-4-search-3`) gave +3.5 ± 1.0; not yet built or
+  fuel-checked.
+- **`network-2-belief`, the look-ahead with a better guess at the hidden hands** (`players/belief.py`, Harley,
+  2026-12-10): a belief network (`data/BELIEF`, 1.8 M weights as signed bytes, 1.9 MB; `selfplay/belief.py` data, train,
+  export) trained on 294,000 hands of the arena's games says how likely each opponent is to hold each unseen card, and
+  the look-ahead deals its hidden hands from those chances, within what is certain; from trick 6, 100 such guesses are
+  weighed by how well each explains the cards the opponents played, read by HeartsNet 2. All of it in C for the arena
+  (`hnet.c`: `belief_load`, `belief`, `guesses`, `readings`), with its own exponential so the guesses are the same on
+  every machine, held to the Python by `test_belief.py`. The readings count against the move's budget, and a deal that
+  comes up again is not played out twice (`Search.evaluate`). `Search.dealer` is where a better guess plugs in. At home
+  over Heartthrob v3, 3,000 new games
+  each: +6.5 ± 1.6 first places per 100 against the Ava replicas, +8.0 ± 1.7 against three HeartsNet 2.
+- **Expert v3, proposed as Graybeard v2** (Harley, 2026-12-10: rules only, nothing beyond 1986 technology, beliefs about
+  cards without a network; `expert/expert-v3.rules` over the unchanged v2 rules, `expert/playout.py`): evidence rules in
+  the rule language say how much likelier each play makes an opponent hold a card (led a spade below the queen: the
+  queen 0.29 times as likely), on top of counting, with odds measured on arena games; each card the rules could play is
+  then played out in 100 deals drawn by those odds, every seat playing plain rules weighted in the same file, the last
+  four tricks searched exactly; the pass is the best of all 286, played out the same way. In C for the arena
+  (`arena/hrules.c`, no network), held to the Python by `test_expert_v3.py`. At home over v2, 3,000 new games each:
+  13.8% to 28.7% first places at a mixed table (+14.9 ± 1.9), 4.4% to 11.5% against three HeartsNet 2 (+7.1 ± 1.3).
+  Fuel on the arena's runner, 16 games: at most 39% of a move's and 32% of a hand's.
+- **Arena builds: only the networks a player reads, and a quick module trace** (`arena/build.py`): a program packed
+  every network file (11.2 MB; the arena refused that upload for a reason not shown, though its limit is 16 MiB); `networks_for(kind)` records the files `make_bot`
+  reads, and Heartthrob v3 is 9.0 MB. The trace that finds the modules to freeze plays its games with a look-ahead of
+  40 calls a move: in plain Python the full budgets took hours, now a build takes about a minute.
+- **Expert v4, entered by Harley as Graybeard v3: playing for first place** (`expert-v4.rules`, `ScoreSheet`; Harley,
+  2026-12-12): a deal played out is judged by how often a player in the position it leaves finished first in arena
+  games, read on a score sheet (`data/SCORESHEET.json`, counted by `arena/score_sheet.py`: total against the lowest of
+  the others, and the highest total), not by its points. No network. At home over v3: +6.9 first places per 100 at a
+  mixed table, +1.5 against two networks and the 2026 Expert, level against three networks.
+- **Expert v7, entered by Harley as Graybeard v4** (2026-12-13): v4 imagining 200 deals a card instead of 100. +1.3 first
+  places per 100 at the strong and the mixed tables at home; on the arena's runner at most 67% of a decision's fuel and
+  52% of a hand's, no forfeit. It settled at 2482 ± 46, level with v3.
+- **Tried for Graybeard and shelved, no gain at home** (kept as parameters or rule files, off): moon spotting in the
+  spirit of Killer Hearts (`expert-v5.rules`, reformulated in our rule language, nothing copied); tie-break rules taught
+  by HeartsNet 2's choices (`expert-v6.rules`); spending the deals on the most promising cards (`PlayEquivalentsOnce`,
+  `PlayFirstDeals`, `PlayFirstKept`: −0.9 to +0.1 ± 1.2); playing each card out also as a moon attempt of its own
+  (`MyMoonPlan`, in `playout.py` and `hrules.c`, equal on 80 positions: −3.7 ± 1.1, the better of two plans per card is
+  too optimistic).
+- **Arena games keep each bot's permanent id** (`arena_record.Game.bot_ids`, `seat_of` by id; `collect.py`,
+  `report.py`, `study.py`): a renamed bot's earlier games were missed by name.
+- **Training for first place** (`selfplay/train.py --first-scale`; Harley, 2026-12-13: "change both"): each deal pays the
+  change in the chance of finishing first read on the score sheet, instead of the points margin and an end-of-game
+  bonus. Run `f1` (18 hours, 3.3 M games, from HeartsNet 4) gave HeartsNet 5 (`data/HEARTSNET-5`): alone, +1.1 ± 1.1 first
+  places per 100 over HeartsNet 4 against three HeartsNet 2, +1.5 ± 1.1 against the Ava replicas.
+- **`network-5-belief`, not proposed**: Heartthrob v4 with HeartsNet 5 proposing and playing out cards, HeartsNet 2 still
+  reading the cards played (`BeliefSearch(reader=…)`). At v4's budget it used 99% of a hand's fuel on the arena's runner,
+  its network reading more inputs; at 3,400 calls a move and 17,400 a hand, level with Heartthrob v4 over 6,000 games a
+  table (+0.2 ± 1.4 against three HeartsNet 2, −0.2 ± 1.4 against the Ava replicas). Heartthrob v4 against three
+  Graybeard v4: 36.9% first places, about as against networks.
+- **A network keeps its Python copy only when it is read** (`network.Weights.layers` and `columns`, built on first use;
+  `scores32` uses the same columns): with `_hnet` built in, an arena program holding two networks and the belief network
+  ran out of the arena's 64 MiB at start-up.
 - **The look-ahead's play-outs in C** (`hnet.playout`, held card for card to `Search.play_out` by
   `test_search.py`), and a faster `inference.feasible` (subset sums over the three opponents, equal to the old check on
   200,000 random cases). On the arena's runner a call costs about 0.8 M instructions (was 1.5 M); the budget is now

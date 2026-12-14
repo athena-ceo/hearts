@@ -27,7 +27,7 @@ def combine(old, new):
 class OpponentModel:
     """An Opponent Model: what one opponent has shown this deal, and the certainty of its strategy (EP.OpInit)."""
 
-    __slots__ = ("seat", "points", "hand_cards", "played_cards", "tricks_won", "voids", "strategy")
+    __slots__ = ("seat", "points", "hand_cards", "played_cards", "tricks_won", "voids", "strategy", "odds")
 
     def __init__(self):
         self.init(None)
@@ -40,12 +40,18 @@ class OpponentModel:
         self.tricks_won = []
         self.voids = []
         self.strategy = {}  # Strategy name -> certainty.
+        self.odds = {}  # Card -> how much likelier than by counting alone it is to hold it (Expert v3).
 
     def certainty(self, strategy):
         return self.strategy.get(strategy, 0)
 
     def update_certainty(self, strategy, certainty):
         self.strategy[strategy] = combine(self.strategy.get(strategy), float32(certainty))
+
+    def update_odds(self, cards, times):
+        """Expert v3's evidence: each of these cards is that many times as likely, once for every time it is listed."""
+        for card in cards:
+            self.odds[card] = self.odds.get(card, 1.0) * times
 
     def last_card_played(self):
         return self.played_cards[0] if self.played_cards else None

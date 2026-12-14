@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v7 (Harley, 2026-12-13): Expert v4 imagining twice as many deals for each card.  At home, against v4, over
+# 1,500 to 2,500 sets a table: +1.3 first places in 100 at the strong table, +1.3 at the mixed one, +0.5 in the middle
+# field.  It stays within the arena's fuel for a decision.  This file holds only what v7 changes in v4.
+
+parameter ImaginedHands = 200
+parameter PlayEquivalentsOnce: plays out once the cards of a suit with nothing still out between them (1) or each (0) = 0
+parameter PlayFirstDeals: the deals every card is first played out in, before the best are given ImaginedHands more (0: none) = 0
+parameter PlayFirstKept: the cards given more deals after those = 3
+parameter MyMoonPlan: plays out each card twice, keeping my points down and going for the moon, and takes the better (1) or only the first (0) = 0

@@ -32,9 +32,11 @@ from hearts.game import Deal  # noqa: E402
 from hearts.players import make_bot  # noqa: E402
 
 # Our bots at the arena, by name, and the player each one is (renamed on 2026-12-02: Narcissus is HeartsNet's program,
-# Graybeard Expert2026's).
+# Graybeard Expert2026's).  A game is searched by the bot's permanent id, which a rename doesn't change (2026-12-11).
 KINDS = {"Expert1986": "expert", "HeartsNet": "network", "Expert2026": "expert-v2", "Narcissus": "network",
          "Graybeard": "expert-v2", "Heartthrob": "network-2"}
+IDS = {"Expert1986": 450, "HeartsNet": 451, "Conservative1986": 452, "Expert2026": 483, "Heartthrob": 549,
+       "Narcissus": 550, "Graybeard": 551}
 QUEEN = "SQ"
 
 
@@ -93,7 +95,7 @@ def study_game(args):
     """(hands, plays, hands left out) for this bot in one game record."""
     record, bot, other_kind = args
     game = read(record)
-    seat = game.seat_of(bot)
+    seat = game.seat_of(IDS[bot])
     if seat is None or game.forfeit:
         return [], 0
     other, finisher = make_bot(other_kind), make_bot("network")
@@ -164,7 +166,7 @@ def queen_counts(games, bot):
     taken; and, for every hand in which it passed the queen, how often it took it back."""
     by_length, back = defaultdict(Counter), Counter()
     for game in games:
-        seat = game.seat_of(bot)
+        seat = game.seat_of(IDS[bot])
         if not seat or game.forfeit:
             continue
         for hand in game.hands:

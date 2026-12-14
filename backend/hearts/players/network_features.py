@@ -1,10 +1,16 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
-"""What the network sees: a request from our tables, the arena or the trainer, as 520 numbers from the point of view
+"""What the network sees: a request from our tables, the arena or the trainer, as 988 numbers from the point of view
 of the seat deciding.  Pure Python, so the same code runs in training (selfplay/train.py), in our games and at the
-arena.  HeartsNet reads the first 512; HeartsNet 2 also the game's score before this deal (Harley, 2026-11-30)."""
-from hearts import INDEX, points
+arena.  HeartsNet reads the first 512; HeartsNet 2 also the game's score before this deal (Harley, 2026-11-30);
+HeartsNet 3 also what can be deduced of the hidden hands, and who could still be shooting the moon (Harley,
+2026-12-04: option C of docs/design/arena-ava-study.md); and my own cards measured against those still out, the queen
+of spades above all (Harley, 2026-12-05: Heartthrob is left holding its queen until it must lead it).  A network reads
+the first `inputs` of them, and encode computes the later blocks only for a network that reads them."""
+from hearts import DECK, INDEX, SUITS, points
 
-SIZE = 520
+from .inference import from_record
+
+SIZE = 991
 HAND, PLAYED, MY_PASSED, RECEIVED = 0, 52, 104, 156
 TRICK = 208            # 3 x 52: the cards played so far in this trick, in order
 TRICK_COUNT = 364      # 4: how many cards are on the trick
@@ -20,10 +26,38 @@ HAS_POINTS = 456       # 4: has this seat taken any points
 LEGAL = 460            # 52
 SCORE = 512            # 4: the game totals before this deal, relative to me (scaled by 1/100)
 PLACE = 516            # 4: my place in the game before this deal, first to fourth (ties share the better place)
+# What can be deduced of the hidden hands (hearts/players/inference.py), when playing.  Opponents are left, across,
+# right of the seat deciding (as in the relative inputs above, minus me).
+DEDUCED = 520
+EXCLUDED = 520         # 3 x 52: this unseen card cannot be in this opponent's hand
+SURE = 676             # 3 x 52: this unseen card is surely in this opponent's hand
+FEWEST = 832           # 3 x 4: the fewest cards of the suit this opponent can hold (scaled by 1/13)
+MOST = 844             # 3 x 4: the most (scaled by 1/13)
+LEADER = 856           # 3 x 4: this opponent surely holds the highest unseen card of the suit
+ALONE = 868            # 4: this seat, relative to me, has taken every point taken so far this deal (and some)
+# My cards against the cards still out (neither in my hand nor seen), at the pass as in play.
+RELATIVE = 872
+ABOVE = 872            # 52: for each card I hold, how many cards of its suit still out are higher (scaled by 1/12)
+BELOW = 924            # 52: how many are lower (scaled by 1/12)
+EXITS = 976            # 4: in each suit, my cards lower than every card of it still out: sure to lose a trick (1/13)
+QUEEN = 980            # 8: the queen of spades, below
+Q_MINE, Q_TOP, Q_OUT_ABOVE, Q_OUT_BELOW, Q_MY_BELOW, Q_MY_ABOVE, Q_OUT, Q_VOID = range(QUEEN, QUEEN + 8)
+# I hold it; I hold it and no spade above it is out; spades out above it (1/2) and below it (1/11); my spades below it
+# (1/11) and above it (1/2); it is out; it is out and I hold no spade.
+COVER = 988            # 3: my queen surely loses to this opponent's spades: it surely holds the king or the ace, and
+                       #    every other spade is known to be elsewhere (played, mine, passed): a bare ace, a bare king,
+                       #    or the two alone (Harley, 2026-12-05)
 
 SUIT_INDEX = {"C": 0, "D": 1, "H": 2, "S": 3}
 DIRECTION_INDEX = {"Left": 0, "Across": 1, "Right": 2}
-SCALED = {TAKEN + i: 1 / 26 for i in range(4)} | {TRICK_NUMBER: 1 / 13} | {SCORE + i: 1 / 100 for i in range(4)}
+# How many inputs a network can read: HeartsNet, HeartsNet 2, HeartsNet 3 (deductions), and all of them.
+WIDTHS = (SCORE, DEDUCED, RELATIVE, SIZE)
+
+SCALED = ({TAKEN + i: 1 / 26 for i in range(4)} | {TRICK_NUMBER: 1 / 13} | {SCORE + i: 1 / 100 for i in range(4)}
+          | {FEWEST + i: 1 / 13 for i in range(12)} | {MOST + i: 1 / 13 for i in range(12)}
+          | {ABOVE + i: 1 / 12 for i in range(52)} | {BELOW + i: 1 / 12 for i in range(52)}
+          | {EXITS + i: 1 / 13 for i in range(4)}
+          | {Q_OUT_ABOVE: 1 / 2, Q_OUT_BELOW: 1 / 11, Q_MY_BELOW: 1 / 11, Q_MY_ABOVE: 1 / 2})
 
 
 class Public:
@@ -54,9 +88,83 @@ class Public:
         return other
 
 
-def encode(request, selected=(), public=None):
+def deduced(request, x, public):
+    """The deductions' inputs of a play request, into x: can_hold and must_hold of inference.py, worked out a suit at a
+    time (test_network_deductions.py holds them to the real hands)."""
+    inference = from_record(request, public.seen, public.voids, public.tricks)
+    low, high, pinned = inference.low, inference.high, inference.pinned
+    free = set(inference.free)
+    for card in inference.unseen:
+        i = INDEX[card]
+        if card in free:
+            s = SUITS.index(card[0])
+            able = [o for o in range(3) if high[s][o]]
+        else:
+            able = [o for o in range(3) if card in pinned[o]]
+        for o in range(3):
+            if o not in able:
+                x[EXCLUDED + 52 * o + i] = 1
+        if len(able) == 1:
+            x[SURE + 52 * able[0] + i] = 1
+    for o in range(3):
+        for s in range(4):
+            held = sum(1 for c in pinned[o] if c[0] == SUITS[s])
+            if low[s][o] + held:
+                x[FEWEST + 4 * o + s] = low[s][o] + held
+            if high[s][o] + held:
+                x[MOST + 4 * o + s] = high[s][o] + held
+    spades = [c for c in inference.unseen if c[0] == "S"]
+    for o in range(3):
+        above = any(x.get(SURE + 52 * o + INDEX[c]) for c in spades if c in ("SK", "SA"))
+        if not above:
+            continue
+        if not any(INDEX[c] < INDEX["SQ"] and not x.get(EXCLUDED + 52 * o + INDEX[c]) for c in spades):
+            x[COVER + o] = 1
+    top = {}
+    for card in inference.unseen:
+        if card[0] not in top or INDEX[card] > INDEX[top[card[0]]]:
+            top[card[0]] = card
+    for suit, card in top.items():
+        for o in range(3):
+            if x.get(SURE + 52 * o + INDEX[card]):
+                x[LEADER + 4 * o + SUITS.index(suit)] = 1
+
+
+def against_out(mine, seen, x):
+    """My cards against the cards still out, into x."""
+    out = [c for c in DECK if c not in mine and c not in seen]
+    for suit_index, suit in enumerate(SUITS):
+        ranks = sorted(INDEX[c] for c in out if c[0] == suit)
+        held = sorted(INDEX[c] for c in mine if c[0] == suit)
+        for i in held:
+            higher = sum(1 for r in ranks if r > i)
+            if higher:
+                x[ABOVE + i] = higher
+            if len(ranks) - higher:
+                x[BELOW + i] = len(ranks) - higher
+        exits = sum(1 for i in held if ranks and i < ranks[0])
+        if exits:
+            x[EXITS + suit_index] = exits
+    queen = INDEX["SQ"]
+    spades_out = [INDEX[c] for c in out if c[0] == "S"]
+    my_spades = [INDEX[c] for c in mine if c[0] == "S"]
+    values = {Q_OUT_ABOVE: sum(1 for i in spades_out if i > queen), Q_OUT_BELOW: sum(1 for i in spades_out if i < queen),
+              Q_MY_BELOW: sum(1 for i in my_spades if i < queen), Q_MY_ABOVE: sum(1 for i in my_spades if i > queen)}
+    if "SQ" in mine:
+        values[Q_MINE] = 1
+        values[Q_TOP] = int(not values[Q_OUT_ABOVE])
+    elif "SQ" in out:
+        values[Q_OUT] = 1
+        values[Q_VOID] = int(not my_spades)
+    for index, value in values.items():
+        if value:
+            x[index] = value
+
+
+def encode(request, selected=(), public=None, inputs=SIZE):
     """Return ({index: value}, [legal card indices]).  Values are raw: multiply by SCALED to use them.  `public`, if
-    given, is the Public of the request's history."""
+    given, is the Public of the request's history.  `inputs`: how many the network reads (the deductions are computed
+    only if it reads them)."""
     x = {}
     seat = request["seat"]
     for card in request["hand"]:
@@ -72,6 +180,8 @@ def encode(request, selected=(), public=None):
         for card in selected:
             x[SELECTED + INDEX[card]] = 1
         legal = [INDEX[c] for c in request["hand"] if c not in selected]
+        if inputs > RELATIVE:
+            against_out({c for c in request["hand"] if c not in selected}, (), x)
     else:
         x[PHASE + 3] = 1
         legal = [INDEX[c] for c in request["legal"]]
@@ -114,6 +224,13 @@ def encode(request, selected=(), public=None):
         if "SQ" in seen:
             x[QUEEN_GONE] = 1
         x[TRICK_NUMBER] = public.tricks + 1
+        if inputs > DEDUCED:
+            deduced(request, x, public)
+            takers = [i for i in range(4) if taken[i]]
+            if len(takers) == 1:
+                x[ALONE + (takers[0] - (seat - 1)) % 4] = 1
+        if inputs > RELATIVE:
+            against_out(set(request["hand"]), seen, x)
     for i in legal:
         x[LEGAL + i] = 1
     return x, legal

@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v6 (Harley, 2026-12-12): Expert v4 with lessons from HeartsNet 2.  Graybeard v3's 678 arena games were played
+# again beside HeartsNet 2, and where the network would have played another card, both cards were played out to the end
+# of the hand from the true hands.  Where the play-outs find two cards as good, the rules choose; these rules choose as
+# the network did in the positions where it saved the most points.  This file holds only what v6 adds to v4.
+
+rule safe.play.low.heart in follow.play weight 72
+  reason "Ducking a heart with my lowest one: the network keeps its middle hearts for later."
+  when
+    the lead suit is hearts
+    let the safe cards be my legal cards in the lead suit lower than the trick's highest card
+    the safe cards are not empty
+  then play the lowest of the safe cards
+
+rule dump.low.h in dump.play weight 81
+  reason "Throwing a low heart rather than my highest."
+  when the queen is not in my hand
+  then play the lowest of my legal cards in hearts
+
+rule dump.keep.high.spades in dump.play weight 92
+  reason "Keeping my high spades while someone else holds the queen: throwing a diamond or a club instead."
+  when
+    the queen has not been played
+    the queen is not in my hand
+  then play the highest of (my legal cards except spades) except hearts

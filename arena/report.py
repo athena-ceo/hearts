@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "backend")]
 
-from collect import our_bots, stored  # noqa: E402
+from collect import bot_id, our_bots, stored  # noqa: E402
 from hearts.arena_record import read  # noqa: E402
 from hearts.cards import points  # noqa: E402
 
@@ -33,7 +33,7 @@ def avg(a, b):
 
 
 def study(games, bot):
-    """The figures of one bot over the games it played."""
+    """The figures of one bot, by its permanent id, over the games it played."""
     s = defaultdict(float)
     against = defaultdict(lambda: defaultdict(float))
     forfeits = []
@@ -80,7 +80,8 @@ def study(games, bot):
             s["ended_by_us"] += 1
         for other in range(1, 5):
             if other != seat:
-                a = against[g.bots[other - 1]]
+                a = against[g.bot_ids[other - 1]]
+                a["name"] = g.bots[other - 1]  # its name in the latest game collected
                 a["games"] += 1
                 a["our_first"] += place == 1
                 a["their_first"] += g.place(other) == 1
@@ -91,9 +92,9 @@ def study(games, bot):
 
 def report(games, bots, min_games):
     for bot in bots:
-        s, against, forfeits, rating = study(games, bot)
+        s, against, forfeits, rating = study(games, bot["botId"])
         n, hands = int(s["games"]), int(s["hands"])
-        print(f"\n## {bot}  ({n} games, {hands} hands; rating {rating if rating is not None else 'not yet'})")
+        print(f"\n## {bot['bot']}  ({n} games, {hands} hands; rating {rating if rating is not None else 'not yet'})")
         if not n:
             continue
         print(f"First places {pct(s['first'], n)}   average place {s['place'] / n:.2f}   "
@@ -109,9 +110,9 @@ def report(games, bots, min_games):
         met = sorted(((k, v) for k, v in against.items() if v["games"] >= min_games), key=lambda kv: -kv[1]["games"])
         if met:
             print(f"\n{'opponent':18} {'games':>5} {'our 1st':>7} {'their 1st':>9} {'our avg':>7} {'their avg':>9}")
-            for name, a in met:
+            for _, a in met:
                 g = a["games"]
-                print(f"{name:18} {int(g):5} {pct(a['our_first'], g):>7} {pct(a['their_first'], g):>9} "
+                print(f"{a['name']:18} {int(g):5} {pct(a['our_first'], g):>7} {pct(a['their_first'], g):>9} "
                       f"{avg(a['our_score'], g):>7} {avg(a['their_score'], g):>9}")
 
 
@@ -121,7 +122,7 @@ def main():
     parser.add_argument("--bots", nargs="*", help="these bots instead of the owner's")
     parser.add_argument("--min-games", type=int, default=3, help="list opponents met at least this often")
     args = parser.parse_args()
-    bots = args.bots or our_bots(args.owner)
+    bots = [{"bot": name, "botId": bot_id(name)} for name in args.bots] if args.bots else our_bots(args.owner)
     games = [read(r) for r in stored()]
     print(f"# Our bots at the Hearts Bot Arena: {len(games)} games collected")
     report(games, bots, args.min_games)

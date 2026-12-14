@@ -45,8 +45,21 @@ def feasible(supply, need, allowed):
     return True
 
 
+_bounds = {}
+
+
 def bounds(supply, need, allowed):
-    """(low, high): the fewest and most cards of suit s opponent o can hold, low[s][o] and high[s][o]."""
+    """(low, high): the fewest and most cards of suit s opponent o can hold, low[s][o] and high[s][o].  Read only:
+    the same situation comes up again and again, and is worked out once per process."""
+    key = (tuple(supply), tuple(need), tuple(map(tuple, allowed)))
+    if key not in _bounds:
+        if len(_bounds) > 200_000:
+            _bounds.clear()
+        _bounds[key] = work_out_bounds(supply, need, allowed)
+    return _bounds[key]
+
+
+def work_out_bounds(supply, need, allowed):
     low = [[0] * 3 for _ in range(4)]
     high = [[0] * 3 for _ in range(4)]
     for s in range(4):
@@ -129,24 +142,39 @@ class Inference:
 def from_view(view):
     """The Inference of a play request, as the players read it (Deal.view, hearts.arena): opponent o is the seat
     o + 1 places to the left of view["seat"]."""
-    seat = view["seat"]
-    trick = view["trick"]
-    seen, voids, played = set(), [set(), set(), set()], [0, 0, 0]
-
-    def saw(leader, cards):
+    seen, shown, tricks = set(), [], 0
+    for done in view.get("history") or []:
+        cards = done["cards"]
         for i, card in enumerate(cards):
             seen.add(card)
-            o = (leader + i - seat) % 4 - 1
-            if o < 0:
-                continue
-            played[o] += 1
             if card[0] != cards[0][0]:
-                voids[o].add(cards[0][0])
+                shown.append(((done["leader"] - 1 + i) % 4 + 1, cards[0][0]))
+        tricks += 1
+    return from_record(view, seen, shown, tricks)
 
-    for done in view.get("history") or []:
-        saw(done["leader"], done["cards"])
-    saw(trick["leader"], trick["cards"])
-    count = [13 - played[o] for o in range(3)]
+
+def from_record(view, seen, shown, tricks):
+    """The Inference of a play request whose finished tricks are given as a record: `seen`, their cards; `shown`, the
+    (seat, suit) voids they showed; `tricks`, how many.  The request's own history is not read (a look-ahead's
+    play-outs keep this record instead, network_features.Public)."""
+    seat = view["seat"]
+    trick = view["trick"]
+    seen = set(seen)
+    voids = [set(), set(), set()]
+    for void_seat, suit in shown:
+        o = (void_seat - seat) % 4 - 1
+        if o >= 0:
+            voids[o].add(suit)
+    count = [13 - tricks] * 3
+    cards = trick["cards"]
+    for i, card in enumerate(cards):
+        seen.add(card)
+        o = (trick["leader"] + i - seat) % 4 - 1
+        if o < 0:
+            continue
+        count[o] -= 1
+        if card[0] != cards[0][0]:
+            voids[o].add(cards[0][0])
     hand = set(view["hand"])
     unseen = [c for c in DECK if c not in seen and c not in hand]
     pinned = [[], [], []]

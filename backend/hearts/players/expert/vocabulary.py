@@ -7,9 +7,9 @@ To see it all as a rule author does:  python -m rulebook phrases --vocabulary he
 from hearts.cards import PASS_OFFSET, RANK_OF
 from rulebook import Vocabulary
 
-from ..cardlib import (QUEEN, bridge_points, cards_between, cards_of_suit, cards_of_suits, create_card, eliminate_suit,
-                       eliminate_suits, high_spades, higher, intersection, ldifference, lower, max_card, min_card,
-                       point_cards, remove_card, shortest_suit, RuleError)
+from ..cardlib import (QUEEN, SUIT_CARDS, bridge_points, cards_between, cards_of_suit, cards_of_suits, create_card,
+                       eliminate_suit, eliminate_suits, high_spades, higher, intersection, ldifference, lower, max_card,
+                       min_card, point_cards, remove_card, shortest_suit, RuleError)
 
 POOR_SPADES, WEAKEST_SUIT = "Poor Spades Protection", "WeakestSuit"
 WHERE = {0: "My", 1: "Left", 2: "Across", 3: "Right"}  # PlayerLoc, by how many seats on from me.
@@ -243,6 +243,43 @@ v.test("{opponent} is void in {suit}", lambda me, op, suit: me.knowledge().void(
 v.test("{opponent} may hold {card}", lambda me, op, card: me.knowledge().may_hold(op, card))
 v.test("{opponent} surely holds {card}", lambda me, op, card: me.knowledge().surely_holds(op, card))
 
+# ---- what a play says of the cards not played (Expert v3, expert-v3.rules), about a finished trick
+
+def _before(me, op):
+    """The cards played to the trick before this opponent's."""
+    return me.current_trick.cards[:(op.seat - me.current_trick.leader) % 4]
+
+
+def _to_beat(me, op):
+    return max_card(_before(me, op), me.current_trick.lead_suit)
+
+
+def _followed(me, op):
+    return bool(_before(me, op)) and me.current_trick.play_of(op.seat)[0] == me.current_trick.lead_suit
+
+
+def _queen_out(me, op):
+    """Not played in an earlier trick, nor in this one before the opponent's turn."""
+    trick = me.current_trick
+    return QUEEN not in _before(me, op) and (QUEEN in trick.cards or QUEEN not in me.history.played)
+
+
+v.term("the cards of {suit}", "cards", lambda me, suit: SUIT_CARDS[suit])
+v.term("the cards outside {suit}", "cards", lambda me, suit: [c for s, cs in SUIT_CARDS.items() if s != suit for c in cs])
+v.term("the cards higher in their suit than each card i was passed", "cards",
+       lambda me: [c for mine in me.pass_in_cards for c in SUIT_CARDS[mine[0]] if higher(c, mine)])
+v.term("the cards lower in their suit than each card i was passed", "cards",
+       lambda me: [c for mine in me.pass_in_cards for c in SUIT_CARDS[mine[0]] if lower(c, mine)])
+v.term("the card to beat for {opponent}", "card", _to_beat)
+v.test("{opponent} led the trick", lambda me, op: me.current_trick.leader == op.seat)
+v.test("{opponent} played last", lambda me, op: len(_before(me, op)) == 3)
+v.test("{opponent} did not play last", lambda me, op: len(_before(me, op)) < 3)
+v.test("{opponent} ducked", lambda me, op: _followed(me, op) and lower(me.current_trick.play_of(op.seat), _to_beat(me, op)))
+v.test("{opponent} went over",
+       lambda me, op: _followed(me, op) and higher(me.current_trick.play_of(op.seat), _to_beat(me, op)))
+v.test("{opponent} could not follow", lambda me, op: bool(_before(me, op)) and not _followed(me, op))
+v.test("the queen was still out when {opponent} played", _queen_out)
+
 # ---- conclusions
 
 v.action("play {card}", lambda me, card: card, goal="PlayCard")
@@ -261,7 +298,15 @@ def _certainty(me, op, strategy, certainty):
     return True
 
 
+def _evidence(me, cards, times, op):
+    op.update_odds(cards, times)
+    return True
+
+
 v.action("the shooter is {opponent}", _set_shooter)
+v.action("{cards} are {number} times as likely with {opponent}", _evidence, goal="Evidence")
+v.action("{card} is {number} times as likely with {opponent}", lambda me, card, times, op: _evidence(me, [card], times, op),
+         goal="Evidence")
 v.action("{opponent} is {strategy} with certainty {number}", _certainty, goal="Certainty")
 v.fact("my spade protection is poor", POOR_SPADES)
 v.derived("the weakest suit", "suit", WEAKEST_SUIT)

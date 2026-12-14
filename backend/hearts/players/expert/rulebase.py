@@ -17,6 +17,26 @@ RULES_1986 = load_text(pkgutil.get_data(__package__, "expert.rules").decode(), V
 RULES_V2 = load_text(pkgutil.get_data(__package__, "expert-v2.rules").decode(), VOCABULARY, failure=RuleError,
                      path=HERE / "expert-v2.rules")
 
+# Expert v3 (Harley, 2026-12-10): v2 with beliefs about the opponents' cards and a look ahead (playout.py).
+RULES_V3 = load_text(pkgutil.get_data(__package__, "expert-v3.rules").decode(), VOCABULARY, RULES_V2, failure=RuleError,
+                     path=HERE / "expert-v3.rules")
+
+# Expert v4 (Harley, 2026-12-12): v3 judging each play-out by the score sheet, for first place rather than points.
+RULES_V4 = load_text(pkgutil.get_data(__package__, "expert-v4.rules").decode(), VOCABULARY, RULES_V3, failure=RuleError,
+                     path=HERE / "expert-v4.rules")
+
+# Expert v5 (Harley, 2026-12-12): v4 seeing a moon coming sooner, after Killer Hearts.
+RULES_V5 = load_text(pkgutil.get_data(__package__, "expert-v5.rules").decode(), VOCABULARY, RULES_V4, failure=RuleError,
+                     path=HERE / "expert-v5.rules")
+
+# Expert v6 (Harley, 2026-12-12): v4 choosing between equally good cards as HeartsNet 2 does.
+RULES_V6 = load_text(pkgutil.get_data(__package__, "expert-v6.rules").decode(), VOCABULARY, RULES_V4, failure=RuleError,
+                     path=HERE / "expert-v6.rules")
+
+# Expert v7 (Harley, 2026-12-13): v4 imagining twice as many deals for each card.
+RULES_V7 = load_text(pkgutil.get_data(__package__, "expert-v7.rules").decode(), VOCABULARY, RULES_V4, failure=RuleError,
+                     path=HERE / "expert-v7.rules")
+
 # The strategies: the rule classes each asks, in order, for passing and for playing in each mode.  The 1986 strategies
 # have one class each.  Expert v2's Shortening has its own rules first and the Minimizing rules after them, so it holds
 # only what differs from Minimizing; the 1986 rules never adopt it.
@@ -40,4 +60,4 @@ def variant(name_or_path):
     return load(path, VOCABULARY, RULES_1986)
 
 
-__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant"]
+__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant"]

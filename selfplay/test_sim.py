@@ -138,33 +138,37 @@ class WholeGames(unittest.TestCase):
             for deal, scores in seen:
                 self.assertEqual(scores, deals[deal - number])
 
-    def test_the_trainer_starts_as_heartsnet_plays(self):
+    def test_the_trainer_starts_as_its_starting_network_plays(self):
+        """From HeartsNet (512 inputs) or HeartsNet 2 (520), as wide or wider: the columns it lacks start at zero, the
+        extra units feed nothing, and it chooses the cards that network chooses, deductions and all in its inputs."""
         import random
 
         import numpy as np
         import train
-        from hearts.players.network import Network
-        heartsnet = train.read_weights(train.weights_file())
-        model = train.Net()
-        model.start_from(heartsnet)
-        policy = model.policy.layers()
-        self.assertEqual(policy[0][0].shape, (256, features.SIZE))
-        reference = Network()
-        rng = random.Random(4)
-        for _ in range(30):
-            deck = list(sim.DECK)
-            rng.shuffle(deck)
+        from hearts.players.network import Network, Weights
+        for name, hidden in (("HEARTSNET", 256), ("HEARTSNET-2", 256), ("HEARTSNET-2", 384)):
+            start = train.read_weights(train.weights_file(name))
+            known = start[0][0].shape[1]
+            model = train.Net(known, hidden)
+            model.start_from(start)
+            policy = model.policy.layers()
+            self.assertEqual(policy[0][0].shape, (hidden, features.SIZE))
+            reference = Network(weights=Weights(name=name))
+            rng = random.Random(4)
+            for _ in range(30):
+                deck = list(sim.DECK)
+                rng.shuffle(deck)
 
-            class Checking(DuckBot):
-                def choose_play(self, request):
-                    mine = train.NetPlayer(policy, None, greedy=True).choose_play(request)
-                    test.assertEqual(mine, reference.play(request))
-                    return mine
+                class Checking(DuckBot):
+                    def choose_play(self, request):
+                        mine = train.NetPlayer(policy, None, greedy=True).choose_play(request)
+                        test.assertEqual(mine, reference.play(request))
+                        return mine
 
-            test = self
-            sim.play_deal([Checking() for _ in range(4)], deck, None, totals=[rng.randrange(99) for _ in range(4)])
-        self.assertTrue(np.all(policy[0][0][:, 512:] == 0))
-
+                test = self
+                sim.play_deal([Checking() for _ in range(4)], deck, "Left",
+                              totals=[rng.randrange(99) for _ in range(4)])
+            self.assertTrue(np.all(policy[0][0][:, known:] == 0))
 
 if __name__ == "__main__":
     unittest.main()

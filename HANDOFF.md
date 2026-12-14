@@ -71,10 +71,92 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   search (a probe build printing calls per move to stderr, fitted against `fuel_used`).
 - **Measured:** at home, 8,000 games against three HeartsNet 2: +1.1 ± 0.5 points of first places within the
   allowance, +1.4 ± 0.4 with no limit on the same deals. The allowance is no longer the limit; the search is.
-- **Next:** Harley decides whether to enter it (entering is his call each time); option C of the study
-  (hand-inference and moon inputs, a 24-hour retraining) needs his go-ahead first.
-- **Testing at home with the C routine:** compile `arena/hnet.c` for the local Python with `-ffp-contract=off` and put
-  it on `PYTHONPATH` as `_hnet`; `Weights` uses it when it can import it. Without it, the search is too slow for
+- **Entered 2026-12-04 by Harley as Heartthrob v2** (module 513645…3a2f, 9,813,072 bytes = `arena/out/network-2-search.wasm`
+  as tested; rating restarted, "calibrating").
+- **HeartsNet 3, training (Harley's go-ahead, 2026-12-04):** option C of the study. 352 more inputs
+  (`network_features.DEDUCED` on: for each opponent, the unseen cards it cannot hold and those it surely holds, its
+  fewest and most cards of each suit, whether it surely holds a suit's highest unseen card; which seat has taken every
+  point so far), computed only for a network that reads them, held to the real hands by
+  `tests/test_network_deductions.py`. Run `out/selfplay/h3` (`h3.log`, pid in `h3.pid`, resumable), restarted
+  16:55 local with `--new-lr 1e-4` (the first try, `h3-try1`, fell to 19–21% in half an hour with the new columns at
+  1e-3), 24 hours: from HeartsNet 2, judged against three HeartsNet 2 (25% = level), opponents HeartsNet and
+  the Ava-trained net, bonus 1, 12 workers, about 600,000 games an hour. Not entered without Harley's ask. The
+  look-ahead's C play-outs now fill all 991 inputs (2026-12-05, held to the Python by `test_search.py`); a play-out
+  costs 15–27% more time at home, so the arena allowance must be measured on a build before a look-ahead version of
+  HeartsNet 3 or 4 is offered (per move 1,750 and per hand 9,000 calls were sized for 0.8 M instructions a call).
+- **h4 judged (2026-12-06):** alone, about one point of first places over HeartsNet 2 (no better than `h3`). Looking
+  ahead (`network-4-search`, `data/HEARTSNET-4` = `h4/final`, budget 1,400 calls a move and 7,200 a hand: at 1,750/9,000
+  it used 95% of a move's fuel), against Heartthrob v2 at home: +1.3 ± 0.8 at three HeartsNet 2, +0.5 ± 0.9 at the Ava
+  replicas; on the arena's runner at most 76% of a move's fuel and 79% of a hand's (24 games). Built
+  `arena/out/network-4-search.wasm` (sha256 bad8f052…7839); entering is Harley's.
+- **Ideas to pass Ava, tried in turn (Harley, 2026-12-06):** (1) looking ahead in every deal (`Search(every_deal=True)`):
+  +1.5 ± 1.2 alone with HeartsNet 2 (margin 0.02), nothing on top of HeartsNet 4. (3) a wider network: files may have
+  384 or 512 hidden units (`network.shape_of`, `hnet.c` up to 512, `train.py --hidden` widens the start so it plays as
+  before); run `h5` (384 units from `h4/final`, `out/selfplay/h5-run.sh`, 18 hours from 15:28 local). A play-out costs
+  1.9× at 384 units, 3.4× at 512. `h5` judged (2026-12-07): +0.2 ± 0.8 / −0.3 ± 0.8 against `h4/final` alone, +0.2 ± 0.9
+  looking ahead at half the calls: no gain. (2) run `h6` from the Ava replica (`out/selfplay/h6-run.sh`), 18 hours from
+  18:25 local on 2026-12-07; the replica plays below HeartsNet 2 at home. `h6` judged: −0.5 / −0.4 ± 0.8 against `h4`.
+- **Which inputs matter (2026-12-08):** removing each group from `h4` (2,000 games each): who has points, my hand,
+  cards played, legal, the trick and its count carry the play (−8 to −17 first places); every new input alone ≈ 0, all
+  of them together −1.2 ± 0.7.
+- **Decision by decision (2026-12-08):** each arena play where a bot's card differs from HeartsNet 2's, played out twice
+  from the real hands (HeartsNet 2 for every seat after). Per 100 games: Ava −1.0, Wren (v6) +4.0, Brooke (v3) +1.2,
+  Heartthrob v2 (control: only the look-ahead's overrides) +1.3. Wren gains mostly mid and late hand and on leads,
+  most per decision around the queen; it passes differently (same three cards 38% of the time). Proposed next: learn
+  from Wren (read its better decisions; train on those where its card beats ours).
+- **Next run queued (Harley, 2026-12-05):** `out/selfplay/h4-queue.sh` starts `h4` when `h3` ends: 18 hours from
+  `h3/final` plus 119 new inputs (`network_features.RELATIVE` on: my cards against the cards still out, and the queen
+  of spades; `--new-lr 1e-4`), the Ava replicas (`out/imitate/HEARTSNET-AVA`, `-AVA2`) four of the five frozen opponents, judged against
+  HeartsNet 2. Why: Ava beats Heartthrob head to head (1,037 to 967) through the queen of spades, which Heartthrob
+  keeps until it must lead it at the end of the hand; better passing, Expert passing and a queen look-ahead were
+  all tested at home and gained nothing (study notes in the thread of 2026-12-05).
+- **Heartthrob v3 live (entered by Harley 2026-12-09, 23:13 local):** `arena/out/network-2-search-3.wasm` (sha256 54f5fbd2…c3bc6a3, 8,998,261 bytes; the first 11.2 MB build was refused at upload, cause unknown (the limit is 16 MiB, `GET /api/rules-of-entry`); `build.py` now packs only the networks the kind reads): HeartsNet 2's
+  look-ahead in every deal, plus leads and more deals from trick 8, made affordable by single-precision vector
+  play-outs (fuel 2.5× less). +2.5 ± 0.7 / +2.9 ± 0.7 over v2 at home; 81% of a move's fuel at most on the arena's
+  runner. Next
+  candidates: the same on HeartsNet 4 (`network-4-search-3`, +3.5 ± 1.0 at home, build and fuel check pending; its
+  `data/HEARTSNET-4` is still an untracked copy of `h4/final`). Context from the arena (2026-12-09): Wren is ISMCTS
+  with several small networks; Ava v5 is score aware, better at stopping moons and now uses look-ahead fuel, so the
+  Ava replicas understate it.
+- **v3's first night (2026-12-10):** 1,844 games, 35.4% firsts, no forfeit; Wren 2650, Ava 2649, v3 2628.
+- **What the hidden hands are worth, and guessing them better (2026-12-10):** more look-ahead adds nothing (2, 4 and 10
+  times the budget: +0.5 ± 1.0, +0.5 ± 1.1, +0.4 ± 1.6), but seeing the real hands would give v3 +19.5 ± 4.3 first
+  places per 100 against the Ava replicas. Measured on 300 arena games with Wren and Ava, as the log-chance given to the
+  real holder of a card (games held out): v3's deals −0.880; nine weighted rules of thumb −0.870; the cards played read
+  by HeartsNet 2 −0.829; the belief network −0.772. Harley's 0/1 model (a variable per card and player), solved exactly
+  on 400 positions, agrees with `inference.py` on all 23,778 questions; the two certain facts left out (a heart led
+  unbroken, a point card on the first trick) come up in under 1% of positions. A low spade led with the queen out: the
+  leader holds the queen 17% of the time.
+- **Heartthrob v4, `network-2-belief`, entered by Harley 2026-12-10, 15:20 local** (`players/belief.py`): v3 plus the belief network plus the reading of
+  the cards played. Home, over v3, 3,000 new games each:
+  +6.5 ± 1.6 first places per 100 against the Ava replicas, +8.0 ± 1.7 against three HeartsNet 2.
+  Fuel on the arena's runner, 36 games: at most 70% of a move's and 87% of a hand's, no forfeit. `arena/out/network-2-belief.wasm`,
+  10,955,225 bytes, sha256 1382fa31…608c (copy in ~/Downloads/heartthrob-v4.wasm); same cards as at home (`check.py`). To train the belief network
+  again: `selfplay/belief.py` (data in `out/belief/`, about an hour). Not tried yet: a larger one, more
+  games, the same guess for the pass, the reading with HeartsNet 4.
+- **Expert v3, entered by Harley as Graybeard v2 (2026-12-11, 11:01 local):** `make_bot("expert-v3")`, `arena/out/expert-v3.wasm`
+  (8,267,306 bytes, sha256 c99b45629a3f48788b7104e141600cb7e439e9749371dbce3d711e1f0a828165; copy in ~/Downloads/graybeard-v2.wasm), same cards as at home (`check.py`). What it
+  is: CHANGELOG and the head of `expert-v3.rules`. How it was found: judged against HeartsNet 2's choices from the real
+  hands, v2 lost 8.3 points a game on leads, 6.7 following, 3.8 discarding. Rules that weigh a card's facts with fitted
+  weights gained about 3 first places per 100; exact search of the last five tricks alone, 1 to 2; playing each card
+  out by plain rules, 6 to 8; the pass played out, 4 to 7 more. More deals, a fitted play-out policy that agrees with
+  HeartsNet 2 on 62% of cards, and weights taken from HeartsNet 2's judgement gained nothing on top, so nothing in v3
+  comes from a network. Without the evidence rules it gains 1 to 3 less. It needs `_hrules` on PYTHONPATH for
+  thousands of games, as below.
+- **Graybeard v3 and v4 (2026-12-12/13):** v3 = `expert-v4` (plays out deals by the score sheet's chance of finishing
+  first, `data/SCORESHEET.json` from `arena/score_sheet.py`), v4 = `expert-v7` (200 imagined deals a card), both entered
+  by Harley. v4 settled at 2482 ± 46 (7th), level with v3. Shelved with no gain: `expert-v5` (moon spotting),
+  `expert-v6` (network-taught tie-breaks), deal spending, `MyMoonPlan`. Harley and Claude agree (2026-12-14) that more
+  rule refinement is not worth a Graybeard v5: the learned bots fill the top five.
+- **Arena scheduling (Philippe, 2026-12-14):** the arena plays a bot only until its rating is settled ("Resting"); a new
+  entry starts games again.
+- **Heartthrob, playing for first (2026-12-13/14):** `train.py --first-scale 4`, run `out/selfplay/f1`, gave HeartsNet 5
+  (+1.1 / +1.5 alone over HeartsNet 4), but inside the guessing look-ahead (`network-5-belief`) it is level with
+  Heartthrob v4 at equal fuel. Heartthrob v4 stays. Next (Harley, 2026-12-14): a deeper search for Heartthrob.
+- **Arena memory:** a program has 64 MiB (`budget.json`, `memory_pages` 1024); a crash at INIT with `MemoryError` is
+  that. Networks keep no Python copy unless it is read.
+- **Testing at home with the C routines:** compile `arena/hnet.c` (and `arena/hrules.c`, as
+  `_hrules`) for the local Python with `-ffp-contract=off` and put it on `PYTHONPATH` as `_hnet`; `Weights` uses it when it can import it (`.venv` does not have it; a look-ahead game without it takes minutes instead of a second). `tests/test_search.py` builds its own and expects none on `PYTHONPATH`. Without it, the search is too slow for
   thousands of games.
 
 ## In progress (2026-12-08): what Ava, Wren and Brooke do better than Heartthrob

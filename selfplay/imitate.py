@@ -47,7 +47,7 @@ def rows_of(view, targets, selected=()):
 
 
 def decisions(record, bot, version):
-    """Every decision of the bot in one game record, as (inputs, legal, target)."""
+    """Every decision of the bot (its permanent id) in one game record, as (inputs, legal, target)."""
     from hearts.arena_record import read
     from hearts.game import Deal
     game = read(record)
@@ -86,8 +86,9 @@ def _decisions(args):
 
 def make_data(bot, version, path):
     from multiprocessing import Pool
-    from collect import stored
-    records = [r for r in stored() if any(s["bot"] == bot and s.get("version") == version for s in r["seats"])]
+    from collect import bot_id, stored
+    bot = bot_id(bot)  # a name finds the bot after a rename too; its records are keyed by the id
+    records = [r for r in stored() if any(s.get("botId") == bot and s.get("version") == version for s in r["seats"])]
     with Pool() as pool:
         results = pool.map(_decisions, [(r, bot, version) for r in records], chunksize=8)
     x, legal, target, held = [], [], [], []

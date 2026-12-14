@@ -4,10 +4,12 @@ slots, so an Expert carries nothing from one deal to the next that a rule reads,
 """
 from rulebook import Session
 
+from ...cards import INDEX
 from ..base import Player, Thought
 from ..cardlib import Hand, QUEEN, RuleError, Trick
 from .knowledge import Estimate, Knowledge
 from .memory import History, OpponentModel, float32
+from .playout import cards_by_cost, pass_by_cost
 from .rulebase import POOR_SPADES, RULES_1986, STRATEGIES, WEAKEST_SUIT
 from .vocabulary import WHERE as _WHERE
 
@@ -54,10 +56,12 @@ class Expert(Player):
     def rule_errors(self):
         return self.session.errors
 
-    def _opinion(self, rule_class, op):
-        """Every rule of this class that holds updates its certainty about this opponent."""
+    def _opinion(self, occasion, op):
+        """Every rule of the class that holds updates its certainty about this opponent, and in Expert v3 the odds of the
+        cards it may hold."""
         self.opponent = op
-        self.session.all(rule_class, "Certainty")
+        self.session.all(f"opponent.{occasion}.evaluation", "Certainty")
+        self.session.all(f"opponent.{occasion}.evidence", "Evidence")
 
     # ---- what the rules ask
 
@@ -107,8 +111,9 @@ class Expert(Player):
             op.init((seat - 1 + _OFFSET[location]) % 4 + 1)
         self._has_passed = False
 
-    def pass_out(self, view):
-        """EP.PassOut.  Medley sends this on a deal with no pass too, and that is when the strategy is chosen."""
+    def pass_out(self, view, replaying=False):
+        """EP.PassOut.  Medley sends this on a deal with no pass too, and that is when the strategy is chosen.
+        Replaying, the cards were passed already, and the rules run only for the strategy."""
         self._has_passed = True
         self.thought = None
         self.strategy = None
@@ -128,6 +133,15 @@ class Expert(Player):
             rule, _ = self._first(rule_classes, "More Cards Selected")
             fired.append(rule.name)
         cards = list(self.pass_cards)
+        if self._looks_ahead and not replaying and self.strategy == "Minimizing":
+            better = pass_by_cost(view["hand"], self.pass_dir, self.rules.parameters, self.scores)
+            if set(better) != set(cards):
+                for card in cards:
+                    self.hand.add(card)
+                for card in better:
+                    self.hand.remove(card)
+                cards = self.pass_cards = better
+                fired = ["played out"]
         self._passed_to_opponent(cards)
         self.thought = Thought(rule=", ".join(fired))  # The passing rules give no reasons, only their names.
         return cards
@@ -142,7 +156,7 @@ class Expert(Player):
         for card in cards:
             self.hand.add(card)
         self.maggie_location = "InHand" if self.hand.has(QUEEN) else "Elsewhere"
-        self._opinion("opponent.passin.evaluation", self.pass_in_from)
+        self._opinion("passin", self.pass_in_from)
         _, self.strategy = self.session.first("passin.evaluation", "Strategy")
 
     def play(self, view):
@@ -151,9 +165,27 @@ class Expert(Player):
             self.pass_out({"direction": None})
         trick = view["trick"]
         rule, card = self._choose(trick["leader"], trick["cards"], view["hearts_broken"], view["first_trick"])
-        self.hand.remove(card)
-        self.thought = Thought(text=self.session.reason, rule=rule.name if rule else None)
-        return card
+        better = self._look_ahead(card, trick["cards"])
+        if better != card:
+            self.thought = Thought(text=f"Played out, it costs less than {card}.", rule="played out")
+        else:
+            self.thought = Thought(text=self.session.reason, rule=rule.name if rule else None)
+        self.hand.remove(better)
+        return better
+
+    @property
+    def _looks_ahead(self):
+        return bool(self.rules.parameters.get("ImaginedHands"))
+
+    def _look_ahead(self, proposed, trick_cards):
+        """Expert v3: the rules' card, or the one that costs least when each is played out, if it saves enough."""
+        if not self._looks_ahead or len(self.legals) < 2 or not self.history.played:
+            return proposed
+        cost = cards_by_cost(self, trick_cards)
+        if not cost or cost[proposed] <= min(cost.values()) + self.rules.parameters["WorthChanging"]:
+            return proposed
+        # Among cards that cost the same, the lowest in the deck, so that the choice doesn't hang on the order of the hand.
+        return min(cost, key=lambda card: (cost[card], INDEX[card]))
 
     def _choose(self, leader, trick_cards, hearts_broken, first_trick):
         self.legals = self.hand.legal(trick_cards, hearts_broken, first_trick)
@@ -209,7 +241,7 @@ class Expert(Player):
             op.played_cards.insert(0, card)
             if card[0] != finished.lead_suit and finished.lead_suit not in op.voids:
                 op.voids.insert(0, finished.lead_suit)
-            self._opinion("opponent.trick.evaluation", op)
+            self._opinion("trick", op)
         _, self.strategy = self.session.first("trick.evaluation", "Strategy")
 
     def results(self, scores):
@@ -238,7 +270,7 @@ class Expert(Player):
         passed, received = view["passed"], view["received"]
         dealt = [c for c in view["hand"] + mine + passed if c not in received]
         replay.give_hand(dealt, seat)
-        replay.pass_out({"direction": view["direction"], "scores": view.get("scores")})
+        replay.pass_out({"direction": view["direction"], "scores": view.get("scores")}, replaying=True)
         if view["direction"]:
             replay.hand = Hand([c for c in dealt if c not in passed])
             replay.pass_cards = list(passed)

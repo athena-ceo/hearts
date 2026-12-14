@@ -7,7 +7,7 @@ from array import array
 import pytest
 
 from hearts import Deal, DECK
-from hearts.players.network import Network, Weights, inputs_of, weights_file
+from hearts.players.network import Network, Weights, inputs_of, shape_of, shapes, weights_file
 from hearts.players.network_features import PLACE, SCORE, encode
 
 
@@ -56,6 +56,13 @@ def test_file_sizes_say_how_many_inputs():
     assert inputs_of(len(weights_file()) // 4 + 8 * 256) == 520
     with pytest.raises(ValueError):
         inputs_of(len(weights_file()) // 4 + 3)
+
+
+@pytest.mark.parametrize("hidden", [256, 384, 512])
+@pytest.mark.parametrize("inputs", [512, 520, 872, 991])
+def test_file_sizes_say_how_many_inputs_and_hidden_units(inputs, hidden):
+    count = sum(rows * columns + rows for rows, columns in shapes(inputs, hidden))
+    assert shape_of(count) == (inputs, hidden)
 
 
 def test_heartsnet_widened_with_zero_score_columns_plays_as_heartsnet(tmp_path):

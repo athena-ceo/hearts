@@ -81,7 +81,8 @@ class Search(Network):
     label = "Neural network, looking ahead"
 
     def __init__(self, name=None, weights=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
-                 leads=False, per_move=1750, per_deal=9000, narrow=8):
+                 leads=False, per_move=1750, per_deal=9000, narrow=8, every_deal=False,
+                 late=None, late_deals=None):
         super().__init__(name, weights)
         self.deals = deals        # at most this many deals of the hidden cards
         self.margin = margin      # how much better another card must be to replace the network's
@@ -89,6 +90,9 @@ class Search(Network):
         self.tricks = tricks      # search only when this many tricks are done: first <= done < last
         self.leads = leads        # search when leading too
         self.narrow = narrow      # after this many deals, go on with only the network's card and the best other
+        self.every_deal = every_deal  # search in every deal, not only one the game can end in
+        self.late = late          # from this many tricks done: search leads too, and deal up to `late_deals` hands
+        self.late_deals = late_deals or deals
         # The arena counts a program's work, 2 billion instructions a move and 10 billion a deal, and a program over
         # either loses the game; one network call in a play-out costs about 1.2 million (measured on the arena's
         # runner, 2026-12-04, with what goes with it).  So the look-ahead deals hidden cards only while the most the
@@ -106,8 +110,8 @@ class Search(Network):
         legal = view["legal"]
         totals = view.get("scores") or [0, 0, 0, 0]
         done = len(view.get("history") or [])
-        if (len(legal) < 2 or max(totals) + 26 < END or not self.tricks[0] <= done < self.tricks[1]
-                or (not self.leads and not view["trick"]["cards"])):
+        if (len(legal) < 2 or (not self.every_deal and max(totals) + 26 < END) or not self.tricks[0] <= done < self.tricks[1]
+                or (not self.leads and not view["trick"]["cards"] and not self.is_late(view))):
             self.thought = plain
             return mine
         candidates = distinct(sorted(legal, key=shares.get, reverse=True), view)[:self.top]
@@ -122,6 +126,17 @@ class Search(Network):
                                     f"{deals} deals of the hidden cards, judged by the chance of finishing first.",
                                shares={c: round(v, 3) for c, v in values.items()})
         return card
+
+    def is_late(self, view):
+        return self.late is not None and len(view.get("history") or []) >= self.late
+
+    def most_deals(self, view):
+        return self.late_deals if self.is_late(view) else self.deals
+
+    def dealer(self, view, inference, rng, allowance):
+        """A function that deals the hidden hands once more, and what preparing it cost, in network calls (out of
+        `allowance`): here, at random among the deals consistent with what is certain (belief.py guesses better)."""
+        return lambda: inference.deal(rng), 0
 
     def evaluate(self, view, candidates):
         """({card: the average chance of finishing first after this deal}, how many deals), over the same deals for
@@ -138,22 +153,26 @@ class Search(Network):
         rng = random.Random(int.from_bytes(key, "big"))  # No hash seed or zlib needed: the same in every program.
         values = dict.fromkeys(candidates, 0.0)
         live = list(candidates)  # candidates[0] is the network's own card
-        used = deals = 0
-        while deals < self.deals:
+        deals = 0
+        deal, used = self.dealer(view, inference, rng, allowance)
+        tried = {}  # the same deal, when it comes up again, needs no second play-out
+        while deals < self.most_deals(view):
             if deals == self.narrow and len(live) > 2:
                 # From here on, only the network's card and the best of the others: the comparison that decides.
                 live = [live[0], max(live[1:], key=values.get)]
             # The most one deal can cost: a network call for every card still to be played after ours, in each play-out.
             if used + len(live) * (len(inference.unseen) + len(view["hand"]) - 1) > allowance:
                 break
-            others = inference.deal(rng)
+            others = deal()
             hands = {seat: list(view["hand"])}
             for o in range(3):
                 hands[(seat + o) % 4 + 1] = others[o]
+            same = tried.setdefault(tuple(map(mask, others)), {})
             for card in live:
-                value, calls = self.play_out(view, hands, card, public)
-                values[card] += value
-                used += calls
+                if card not in same:
+                    same[card], calls = self.play_out(view, hands, card, public)
+                    used += calls
+                values[card] += same[card]
             deals += 1
         self.spent = (which, self.spent[1] + used)
         if not deals:
@@ -187,8 +206,8 @@ class Search(Network):
                              "hearts_broken": broken, "first_trick": not public.tricks,
                              "passed": view.get("passed") if to_play == seat else [],
                              "received": received.get(to_play, [])}
-                    x, indices = encode(other, public=public)
-                    scores = self.weights.scores(x, indices)
+                    x, indices = encode(other, public=public, inputs=self.weights.inputs)
+                    scores = self.weights.scores32(x, indices)  # in single precision, as hnet.c's play-outs
                     chosen = DECK[indices[scores.index(max(scores))]]
                     calls += 1
             hands[to_play].remove(chosen)
@@ -226,11 +245,16 @@ class Search(Network):
         return first_place_value(after, seat, self.chance), calls
 
 
+# The input groups whose places hnet.c is told (its enum L_*, in this order).
+LAYOUT = ("HAND", "PLAYED", "MY_PASSED", "RECEIVED", "TRICK", "TRICK_COUNT", "WINNING", "VOIDS", "TAKEN", "BROKEN",
+          "FIRST", "QUEEN_GONE", "TRICK_NUMBER", "DIRECTION", "PHASE", "HAS_POINTS", "LEGAL", "SCORE", "PLACE",
+          "DEDUCED", "EXCLUDED", "SURE", "FEWEST", "MOST", "LEADER", "ALONE", "RELATIVE", "ABOVE", "BELOW", "EXITS",
+          "QUEEN", "COVER")
+
+
 def mask(cards):
     return sum(1 << INDEX[c] for c in cards)
 
 
 if _hnet:
-    _hnet.layout(tuple(getattr(features, name) for name in (
-        "HAND", "PLAYED", "MY_PASSED", "RECEIVED", "TRICK", "TRICK_COUNT", "WINNING", "VOIDS", "TAKEN", "BROKEN", "FIRST",
-        "QUEEN_GONE", "TRICK_NUMBER", "DIRECTION", "PHASE", "HAS_POINTS", "LEGAL", "SCORE", "PLACE")))
+    _hnet.layout(tuple(getattr(features, name) for name in LAYOUT))
