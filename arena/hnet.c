@@ -679,11 +679,18 @@ typedef struct {
         float *n1w, *n1b, *n2w, *n2b;
     } layer[12];
     float *memory;
+    /* What was worked out for the last deal asked about: an item sees only the items before it, so it stays as it was
+       while the deal goes on, and a card played costs one item a layer, not the whole deal again. */
+    float *mixed, *keys; /* for each layer: each item's question, key and value; the keys again, by columns */
+    int items;           /* how many items of that deal they hold */
+    int for_direction;
+    long long for_score[4];
+    unsigned char for_state[52], for_cards[MAX_ITEMS], for_seats[MAX_ITEMS];
 } BeliefNet;
 
 static void belief_free(PyObject *capsule) {
     BeliefNet *n = PyCapsule_GetPointer(capsule, "belief");
-    if (n) free(n->memory), free(n);
+    if (n) free(n->memory), free(n->mixed), free(n);
 }
 
 typedef struct {
@@ -771,6 +778,12 @@ static PyObject *belief_load(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "unexpected size for the belief network's file");
         return NULL;
     }
+    n->mixed = malloc(sizeof(float) * n->layers * MAX_ITEMS * w * 4);
+    if (!n->mixed) {
+        free(memory), free(n);
+        return PyErr_NoMemory();
+    }
+    n->keys = n->mixed + (size_t)n->layers * MAX_ITEMS * w * 3;
     return PyCapsule_New(n, "belief", belief_free);
 }
 
@@ -813,10 +826,19 @@ static PyObject *belief(PyObject *self, PyObject *args) {
         return NULL;
     }
     const int w = n->width, items = (int)nc + 1, size = w / n->heads;
-    /* the items; each one's question, key and value; the keys again, by columns, for the sums */
-    float *x = calloc((size_t)items * w * 4 + (size_t)w * MAX_ITEMS, sizeof(float));
+    float *x = calloc((size_t)items * w, sizeof(float));
     if (!x) return PyErr_NoMemory();
-    float *mixed = x + (size_t)items * w, *keys = mixed + (size_t)items * w * 3;
+    /* the items already worked out, all but the one whose answer is asked for */
+    int from = 0;
+    if (n->items && n->for_direction == direction && !memcmp(n->for_score, score, sizeof score) &&
+        !memcmp(n->for_state, state, 52))
+        for (from = 1; from < n->items && from < items - 1 && n->for_cards[from - 1] == cards[from - 1] &&
+                       n->for_seats[from - 1] == seats[from - 1];)
+            from++;
+    if (from > items - 1) from = items - 1;
+    n->items = items, n->for_direction = direction;
+    memcpy(n->for_score, score, sizeof score), memcpy(n->for_state, state, 52);
+    memcpy(n->for_cards, cards, nc), memcpy(n->for_seats, seats, nc);
     float tmp[4 * MAX_WIDTH], up[4 * MAX_WIDTH], joined[MAX_WIDTH];
     for (int c = 0; c < 52; c++)
         if (state[c])
@@ -831,13 +853,14 @@ static PyObject *belief(PyObject *self, PyObject *args) {
                            n->turn[(t - 1) % 4 * w + j];
     const float by = 1 / sqrtf((float)size);
     for (int k = 0; k < n->layers; k++) {
-        for (int t = 0; t < items; t++) {
+        float *mixed = n->mixed + (size_t)k * MAX_ITEMS * w * 3, *keys = n->keys + (size_t)k * MAX_ITEMS * w;
+        for (int t = from; t < items; t++) {
             normal(n->layer[k].n1w, n->layer[k].n1b, x + t * w, w, tmp);
             linear(&n->layer[k].mix, tmp, mixed + t * 3 * w);
             for (int j = 0; j < w; j++) keys[j * MAX_ITEMS + t] = mixed[t * 3 * w + w + j];
         }
         /* Only the last item's answer is asked for: the last layer works out no other. */
-        for (int t = k == n->layers - 1 ? items - 1 : 0; t < items; t++) {
+        for (int t = k == n->layers - 1 ? items - 1 : from; t < items; t++) {
             for (int j = 0; j < w; j++) joined[j] = 0;
             for (int h = 0; h < n->heads; h++) {
                 const int a = h * size;

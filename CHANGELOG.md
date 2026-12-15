@@ -129,6 +129,28 @@
 - **A network keeps its Python copy only when it is read** (`network.Weights.layers` and `columns`, built on first use;
   `scores32` uses the same columns): with `_hnet` built in, an arena program holding two networks and the belief network
   ran out of the arena's 64 MiB at start-up.
+- **Heartthrob v5, `network-2-belief-3`: better guesses, and a look ahead on early leads** (Harley, 2026-12-15: "agreed,
+  do all that"). Against Heartthrob v4 on the same deals and seats, 6,000 games a table: **+2.7 ± 1.3** first places per
+  100 against the Ava replicas, **+5.4 ± 1.3** against three HeartsNet 2. Three changes:
+  - The belief network is `data/BELIEF-3`: 4.8 M weights (width 256, 6 layers; v4's `BELIEF` has 1.8 M), trained on
+    757,333 hands of 79,610 arena games (v4's: 312,479 hands of 33,070). On the same 12,000 held-out hands played since
+    10 December, the average log of the chance given to the real holder is −0.781; v4's gives −0.816, and v4's size on
+    the new games −0.797.
+  - It searches its leads from trick 3, not only from trick 8 (`leads=True`): alone, +1.3 ± 1.1 and +2.5 ± 1.1 over v4.
+    v4's size retrained, alone: +1.4 ± 1.1, +0.1 ± 1.1; with the leads: +2.0 ± 1.3, +3.4 ± 1.3.
+  - `hnet.belief` keeps what it worked out for the cards already played, and works out only the new ones: the same
+    numbers to the bit (`test_belief.py`), over four times faster at home. Without it the bigger network ran out of fuel in
+    24 practice games of 24. On the arena's runner, 72 games: no forfeit, at most 68% of a move's fuel and 80% of a hand's.
+  Tried and not kept: searching the first two tricks (+0.5 ± 0.9, −0.1 ± 0.9), and teaching the pass. A pass chosen by
+  play-outs (400 deals for each of the last dozen) is worth +0.27 ± 0.07 first places per 100 a hand, but a network taught
+  from 20,000 hands searched with 600 deals for each of 12 passes only matches HeartsNet 2's own (−0.01 ± 0.04).
+- **A deeper search for Heartthrob, tried and not kept** (Harley, 2026-12-14: "go to the deeper search"; code in
+  `out/selfplay/deeper-search.patch`, local): measured at home with no fuel limit against the same guessing look-ahead
+  without it, 6,000 games a table. In each play-out, my next card chosen by playing out my network's top three in that
+  deal: +0.7 ± 1.1 (three HeartsNet 2), −0.3 ± 1.0 (Ava replicas); every later card so: +0.7 ± 1.2, +0.4 ± 1.1, for
+  several times the work. The other seats drawing their cards from the network's chances: +0.1 ± 1.0, −0.2 ± 1.0; at
+  half the temper −0.9 ± 1.0. With the earlier findings (more deals add nothing; the true hands would add +19.5), the
+  search is not where Heartthrob loses: what it guesses of the hidden hands is.
 - **The look-ahead's play-outs in C** (`hnet.playout`, held card for card to `Search.play_out` by
   `test_search.py`), and a faster `inference.feasible` (subset sums over the three opponents, equal to the old check on
   200,000 random cases). On the arena's runner a call costs about 0.8 M instructions (was 1.5 M); the budget is now

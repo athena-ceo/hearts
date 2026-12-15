@@ -178,3 +178,30 @@ def test_a_file_cut_short_is_refused(hnet):
     raw = pkgutil.get_data("hearts.players", "data/BELIEF")
     with pytest.raises(ValueError):
         hnet.belief_load(raw[:-5])
+
+
+@pytest.mark.parametrize("name", ["BELIEF", "BELIEF-3"])
+def test_what_it_remembers_of_a_deal_changes_nothing(hnet, name):
+    """The C network keeps what it worked out for the cards already played.  Asked in any order, with a card, a seat, a
+    score, the direction or the hand changed on the way, it answers exactly as one that never saw the deal."""
+    import pkgutil
+    raw = pkgutil.get_data("hearts.players", "data/" + name)
+    rng, keeps = random.Random(7), hnet.belief_load(raw)
+    direction, scores = 1, [10, 20, 30, 40]
+    state = [rng.choice((0, 0, 0, 1, 2, 3)) for _ in range(52)]
+    cards, seats = rng.sample(range(52), 52), [rng.randrange(4) for _ in range(52)]
+    for count in (0, 1, 5, 5, 30, 12, 13, 51, 50, 3, 40):
+        for change in (None, "card", "seat", "score", "direction", "state"):
+            at = rng.randrange(max(count, 1))
+            if change == "card":
+                cards[at], cards[51] = cards[51], cards[at]
+            elif change == "seat":
+                seats[at] = (seats[at] + 1) % 4
+            elif change == "score":
+                scores = [scores[0] + 1, *scores[1:]]
+            elif change == "direction":
+                direction = (direction + 1) % 4
+            elif change == "state":
+                state[at] = (state[at] + 1) % 4
+            asked = (direction, list(scores), bytes(state), bytes(cards[:count]), bytes(seats[:count]))
+            assert hnet.belief(keeps, *asked) == hnet.belief(hnet.belief_load(raw), *asked), (count, change)

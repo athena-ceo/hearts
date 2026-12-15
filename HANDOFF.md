@@ -132,8 +132,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   +6.5 ± 1.6 first places per 100 against the Ava replicas, +8.0 ± 1.7 against three HeartsNet 2.
   Fuel on the arena's runner, 36 games: at most 70% of a move's and 87% of a hand's, no forfeit. `arena/out/network-2-belief.wasm`,
   10,955,225 bytes, sha256 1382fa31…608c (copy in ~/Downloads/heartthrob-v4.wasm); same cards as at home (`check.py`). To train the belief network
-  again: `selfplay/belief.py` (data in `out/belief/`, about an hour). Not tried yet: a larger one, more
-  games, the same guess for the pass, the reading with HeartsNet 4.
+  again: `selfplay/belief.py` (data in `out/belief/`, about an hour). A larger one, on more games, is in v5 below.
+  Not tried yet: the reading with HeartsNet 4.
 - **Expert v3, entered by Harley as Graybeard v2 (2026-12-11, 11:01 local):** `make_bot("expert-v3")`, `arena/out/expert-v3.wasm`
   (8,267,306 bytes, sha256 c99b45629a3f48788b7104e141600cb7e439e9749371dbce3d711e1f0a828165; copy in ~/Downloads/graybeard-v2.wasm), same cards as at home (`check.py`). What it
   is: CHANGELOG and the head of `expert-v3.rules`. How it was found: judged against HeartsNet 2's choices from the real
@@ -152,7 +152,13 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   entry starts games again.
 - **Heartthrob, playing for first (2026-12-13/14):** `train.py --first-scale 4`, run `out/selfplay/f1`, gave HeartsNet 5
   (+1.1 / +1.5 alone over HeartsNet 4), but inside the guessing look-ahead (`network-5-belief`) it is level with
-  Heartthrob v4 at equal fuel. Heartthrob v4 stays. Next (Harley, 2026-12-14): a deeper search for Heartthrob.
+  Heartthrob v4 at equal fuel. Heartthrob v4 stays. A deeper search (my later cards searched inside each play-out; opponents drawing from the network's chances) gained nothing at home even unlimited (CHANGELOG, 2026-12-15; patch in `out/selfplay/deeper-search.patch`). The lever was the guess at the hidden hands: see v5.
+- **Heartthrob v5, `network-2-belief-3`, entered by Harley 2026-12-15, 15:45 local** (sha256 fe9527d2…240d; copy in
+  ~/Downloads/heartthrob-v5.wasm): v4 with a bigger belief network
+  (`data/BELIEF-3`, trained on 79,610 arena games) and its leads searched from trick 3. Over v4 at home: +2.7 ± 1.3 (Ava
+  replicas), +5.4 ± 1.3 (three HeartsNet 2). `arena/out/network-2-belief-3.wasm`, 14.1 MB (the arena takes 16); at most
+  80% of a hand's fuel. Not kept: searching tricks 1-2, and a taught pass (`out/selfplay/passing.py`, labels in
+  `out/passing/`, local). Not tried: using the 20% of fuel still free, and reading the cards with another network.
 - **Arena memory:** a program has 64 MiB (`budget.json`, `memory_pages` 1024); a crash at INIT with `MemoryError` is
   that. Networks keep no Python copy unless it is read.
 - **Testing at home with the C routines:** compile `arena/hnet.c` (and `arena/hrules.c`, as

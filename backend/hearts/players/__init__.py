@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
 """The players, each answering the six messages of the 1986 protocol.  See base.py."""
 from .base import Player, Thought
-from .belief import BeliefSearch
+from .belief import BeliefSearch, shared_belief
 from .clown import Clown
 from .conservative import Conservative
 from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, Expert
@@ -33,6 +33,11 @@ EXPERIMENTS = {"expert-v2": lambda name: Expert(name or "Expert v2", rules=RULES
                                                              weights=shared_weights("HEARTSNET-2"), per_move=4200,
                                                              per_deal=21600, every_deal=True, margin=0.02,
                                                              tricks=(2, 12), late=7, late_deals=200),
+               "network-2-belief-3": lambda name: BeliefSearch(name or "HeartsNet 2, guessing the hands better",
+                                                               weights=shared_weights("HEARTSNET-2"),
+                                                               belief=shared_belief("BELIEF-3"), per_move=4200,
+                                                               per_deal=20400, every_deal=True, margin=0.02,
+                                                               tricks=(2, 12), leads=True, late=7, late_deals=200),
                "network-4-search-3": lambda name: Search(name or "HeartsNet 4, looking ahead in every deal",
                                                          weights=shared_weights("HEARTSNET-4"), per_move=4200,
                                                          per_deal=21600, every_deal=True, margin=0.02,
