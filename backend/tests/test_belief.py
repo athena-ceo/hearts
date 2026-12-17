@@ -180,7 +180,7 @@ def test_a_file_cut_short_is_refused(hnet):
         hnet.belief_load(raw[:-5])
 
 
-@pytest.mark.parametrize("name", ["BELIEF", "BELIEF-3"])
+@pytest.mark.parametrize("name", ["BELIEF", "BELIEF-3", "BELIEF-5"])
 def test_what_it_remembers_of_a_deal_changes_nothing(hnet, name):
     """The C network keeps what it worked out for the cards already played.  Asked in any order, with a card, a seat, a
     score, the direction or the hand changed on the way, it answers exactly as one that never saw the deal."""

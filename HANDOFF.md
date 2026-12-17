@@ -148,6 +148,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   by Harley. v4 settled at 2482 ± 46 (7th), level with v3. Shelved with no gain: `expert-v5` (moon spotting),
   `expert-v6` (network-taught tie-breaks), deal spending, `MyMoonPlan`. Harley and Claude agree (2026-12-14) that more
   rule refinement is not worth a Graybeard v5: the learned bots fill the top five.
+  Tried all the same on 2026-12-15 (Harley): evidence refitted on 79,610 games about +0.5 ± 0.6, twice the deals
+  −0.2 ± 1.0 (CHANGELOG); Graybeard stays at v4 unless Harley decides otherwise.
 - **Arena scheduling (Philippe, 2026-12-14):** the arena plays a bot only until its rating is settled ("Resting"); a new
   entry starts games again.
 - **Heartthrob, playing for first (2026-12-13/14):** `train.py --first-scale 4`, run `out/selfplay/f1`, gave HeartsNet 5
@@ -159,6 +161,14 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   replicas), +5.4 ± 1.3 (three HeartsNet 2). `arena/out/network-2-belief-3.wasm`, 14.1 MB (the arena takes 16); at most
   80% of a hand's fuel. Not kept: searching tricks 1-2, and a taught pass (`out/selfplay/passing.py`, labels in
   `out/passing/`, local). Not tried: using the 20% of fuel still free, and reading the cards with another network.
+- **Heartthrob v6, `network-2-belief-5` (2026-12-17), ready for Harley to upload:** v5 with a belief network taught
+  further on 120,000 home games with the real Ava v5 and Wren v6 (`data/BELIEF-5`); about +1.3 ± 1.0 over v5. More games
+  no longer help, and teaching the playing network from the search didn't either (CHANGELOG).
+- **Shared bots (2026-12-15):** authors can share a version's module; Harley shared Heartthrob v5, Narcissus v1 and
+  Graybeard v4. The arena's guide lets others play, train against, take apart and imitate a shared bot, never pass it on
+  or enter it, so modules stay out of the repository. Wren v6 is in `arena/out/wren-v6.wasm` (local); the adapter that
+  seats it at our own table is `out/belief/rules-fit/wrenbot.py` and `wrentable.py` (local; it needs a container named
+  `wrenbox` holding the module compiled by wasmtime). Results in the CHANGELOG. Ava v5 likewise: `arena/out/ava-v5.wasm`, class `Ava`; both modules are kept in `out/shared/`.
 - **Arena memory:** a program has 64 MiB (`budget.json`, `memory_pages` 1024); a crash at INIT with `MemoryError` is
   that. Networks keep no Python copy unless it is read.
 - **Testing at home with the C routines:** compile `arena/hnet.c` (and `arena/hrules.c`, as

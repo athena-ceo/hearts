@@ -144,6 +144,33 @@
   Tried and not kept: searching the first two tricks (+0.5 ± 0.9, −0.1 ± 0.9), and teaching the pass. A pass chosen by
   play-outs (400 deals for each of the last dozen) is worth +0.27 ± 0.07 first places per 100 a hand, but a network taught
   from 20,000 hands searched with 600 deals for each of 12 passes only matches HeartsNet 2's own (−0.01 ± 0.04).
+- **Heartthrob v6, `network-2-belief-5`: the belief network taught further by games with the real Ava and Wren**
+  (2026-12-17). v5 and then the improved v6 played 120,000 games at home with the shared Ava v5 and Wren v6; `BELIEF-3`
+  was taught further on an even mix of those 1.13 M hands and the arena's 0.72 M (20,000 steps on the first 60,000 games,
+  30,000 more on all). Average log chance on held-out hands: home −0.737 to −0.707, arena −0.782 to −0.781. Over v5, the
+  same deals and seats: +1.1 ± 1.6 first places per 100 against Ava, Wren and Ava (4,000 games), +1.5 ± 1.3 against three
+  HeartsNet 2 (6,000). The first 60,000 games alone gave +1.4 ± 1.7 and +1.1 ± 1.3: more games no longer help.
+- **HeartsNet 2 taught the cards Heartthrob plays after looking ahead, tried and not kept** (2026-12-17; scripts in
+  `out/distil/`, local). On 2.8 M decisions the search changes 5.2% of the network's cards. Nine trainings (cross-entropy,
+  softened, with a pull to the old scores, a margin on the changed cards only) each lost more of the unchanged cards than
+  they learned of the changed ones; five played alone against HeartsNet 2, 12,000 games each, gained nothing (−1.1 ± 0.8 to
+  −0.0 ± 0.4).
+- **The shared Wren v6 at our own table** (Harley, 2026-12-15; its module and the adapter stay local: a shared bot may be
+  played, trained against and imitated, not passed on). It chooses the card it chose under the arena's runner in 95 of 104
+  decisions. Against three of them, 2,000 games each, Heartthrob v5 finishes first 32.8% of the time and v4 30.0%
+  (+2.8 ± 2.4 for v5), where an equal player would 25%.
+  Against three of the shared Ava v5: v5 31.4%, v4 29.3% (+2.1 ± 2.4). At one table, 3,000 games: v5 30.1%, v4 28.0%,
+  Ava 21.4%, Wren 20.4%. On 10,000 no-pass deals from 0-0 v5 takes the fewest points: 7.13, Wren +0.26 ± 0.15, Ava
+  +0.27 ± 0.15.
+  With the pass Wren would choose in place of its own, v5 is no better (−1.7 ± 2.0 over 3,200 games each).
+- **Graybeard v5, tried and not kept** (Harley, 2026-12-15; trial code and fits in `out/belief/rules-fit/`, local).
+  Against Graybeard v4 (`expert-v7`), 6,000 games a table, first places per 100:
+  - With Heartthrob v5's belief network in place of the evidence rules, the most better guesses could give: +3.2 ± 1.1
+    (Ava replicas), +2.0 ± 1.2 (HeartsNet 2, an Ava replica, `expert-v3`).
+  - The evidence refitted on the 79,610 arena games, by kind of play, relation of the card to the one played, suit, trick
+    and whether the queen is out (4,032 weights): held-out log chance −0.838 (the v3 rules −0.860, the network −0.781).
+    Played: +0.9 ± 1.1 and +0.7 ± 1.1, then on new deals +0.1 ± 1.1 and +0.3 ± 1.1; about +0.5 ± 0.6 in all.
+  - 400 imagined deals a card for 200, ignoring the fuel: −0.2 ± 1.0 (Ava replicas only).
 - **A deeper search for Heartthrob, tried and not kept** (Harley, 2026-12-14: "go to the deeper search"; code in
   `out/selfplay/deeper-search.patch`, local): measured at home with no fuel limit against the same guessing look-ahead
   without it, 6,000 games a table. In each play-out, my next card chosen by playing out my network's top three in that
