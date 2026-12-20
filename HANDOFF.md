@@ -9,6 +9,22 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 
 ---
 
+## In progress (2026-12-20): Chimera, to replace Narcissus at the arena
+
+- **What** (Harley, 2026-12-19): a new architecture balancing explainability and strength — readable rules make every
+  decision, networks only predict and assess, and a look-ahead (the "referee") vetoes a rule's card only past a margin.
+  Success is two numbers: the share of cards chosen by rules a person can use at the table, and the strength given up.
+  "Asking the network for its favourite card" is ruled out. Design and decisions: `docs/design/CHIMERA.md`.
+- **State:** `chimera-v4` is the best (CHANGELOG 2026-12-20): rules choose about 82% of contested cards; level with
+  Narcissus's program at a mixed table; built as `arena/out/chimera-v4.wasm` (not yet checked card for card or practised
+  on the arena's runner when this was written). Harley will replace Narcissus with it and needs a plain-text explanation
+  for the Discord when it ships.
+- **Tools (local, `out/pilot/`):** `passgap*.py` (pass gap analysis: every single-card exchange rated by `passref.rate`),
+  `passvar2.py`/`passvar5.py` (pass rule variants), `qs4.py` (targeted hands). Play: a scratch harness compared
+  variants rules-only at a table of three expert-v2 (a table of HN2 hides rule differences) and with the referee on.
+- **Next:** more rules from the overrule log with new facts (leads are the largest remainder and show no pattern in
+  today's facts, the hands adviser's included); more of the pass gap (0.5 points a deal to the network's pass).
+
 ## In progress (2026-11-29): our players at the Hearts Bot Arena — entered (Heartthrob, Narcissus, Graybeard)
 
 - **What:** Philippe Vaillancourt's arena (hearts-arena.snowfrog.dev) rates WebAssembly bots in whole games to 100

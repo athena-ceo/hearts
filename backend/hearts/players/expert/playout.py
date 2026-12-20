@@ -141,6 +141,12 @@ class LastTricks:
         elif not HEARTS & ~left:
             legal = hand & ~HEARTS or hand
         best, before = None, -1
+        # Nobody can do better than nothing: once a card costs this player nothing, and no moon of theirs is possible,
+        # the later cards can't be strictly better, so they need no search (the same choice, the highest among equals).
+        floor = 0 if owner == SPLIT or owner not in (NOBODY, player) else None
+        # Nor a moon of theirs, when this trick holds points that someone else is winning and none of their cards beats.
+        if floor is None and n and winner != player and points(trick) and not legal & SUIT[top // 13] & above(top):
+            floor = 0
         while legal:
             c = high(legal)
             legal &= ~(1 << c)
@@ -155,6 +161,8 @@ class LastTricks:
                              player if takes else winner, owner)
             if best is None or its[player] < best[player]:
                 best = its
+                if floor is not None and best[player] <= floor:
+                    break
         return best
 
 

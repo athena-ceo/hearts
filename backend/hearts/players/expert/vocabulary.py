@@ -68,6 +68,27 @@ v.term("my hand", "cards", lambda me: me.hand.cards())
 v.term("my {suit}", "cards", lambda me, suit: me.hand.in_suit(suit))
 v.term("my face cards", "cards", lambda me: me.hand.face_cards())
 v.term("the cards i was passed", "cards", lambda me: me.pass_in_cards)
+v.term("the cards i am passing", "cards", lambda me: list(me.pass_cards))
+
+
+def _dangerous(me):
+    """My highest card of each suit I hold, when a lower card of that suit is still in another hand: the card that takes
+    the trick if someone leads that suit low."""
+    left = set(me.history.cards_left())
+    mine = me.hand.cards()
+    out = []
+    for suit in "CDHS":
+        held = [c for c in mine if c[0] == suit]
+        if held:
+            top = max_card(held)
+            if any(c[0] == suit and lower(c, top) and c not in mine for c in left):
+                out.append(top)
+    return out
+
+
+v.term("my dangerous cards", "cards", _dangerous)
+v.term("{cards} in suits where i hold at most {number}", "cards",
+       lambda me, cards, n: [c for c in cards if len(me.hand.in_suit(c[0])) <= n])
 v.term("the suits i hold", "suits", lambda me: me.history.suits_with_cards())
 v.term("the queen if i can otherwise {card}", "card", lambda me, card: QUEEN if QUEEN in me.legals else card)
 v.test("i hold the queen", lambda me: me.maggie_location == "InHand")
@@ -283,6 +304,29 @@ v.test("the queen was still out when {opponent} played", _queen_out)
 # ---- conclusions
 
 v.action("play {card}", lambda me, card: card, goal="PlayCard")
+
+# Chimera (docs/design/CHIMERA.md): what its advisers say, for a player that has them (Chimera.outlook).  Networks
+# predict and assess; the rules decide.  The outlook of a card is its chance, in per cent, of finishing first after
+# playing it, averaged over imagined deals played out to the end.
+v.test("the outlook is known", lambda me: bool(me.outlook()))
+v.term("the card with the best outlook", "card",
+       lambda me: max(me.outlook(), key=me.outlook().get) if me.outlook() else None)
+v.term("the outlook of {card}", "number", lambda me, card: 100 * (me.outlook() or {}).get(card, 0.0))
+v.term("the card my rules chose", "card", lambda me: me.chosen)
+v.term("the chance that {opponent} holds {card}", "number", lambda me, op, card: 100 * me.holds(op, card))
+v.term("the chance that {opponent} is void in {suit}", "number", lambda me, op, suit: 100 * me.void_chance(op, suit))
+
+
+def _given_up(me):
+    """How much less chance of finishing first the rules' card leaves than the best card, in points; 100 for a card
+    the look-ahead dropped after its first deals as clearly worse than two others (it rates only those to the end)."""
+    outlook = me.outlook()
+    if not outlook:
+        return 0.0
+    if me.chosen not in outlook:
+        return 100.0
+    return 100 * (max(outlook.values()) - outlook[me.chosen])
+v.term("the chance my rules' card gives up", "number", lambda me: _given_up(me))
 v.action("adopt {strategy}", lambda me, strategy: strategy, goal="Strategy")
 v.action("pass {card}", lambda me, card: me.do_pass([card]), goal="More Cards Selected")
 v.action("pass {cards}", lambda me, cards: me.do_pass(cards), goal="More Cards Selected")

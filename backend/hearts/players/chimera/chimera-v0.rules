@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v0 (Harley, 2026-12-19; docs/design/CHIMERA.md): rules decide, networks advise.  This file holds only what
+# Chimera adds to expert-v2.rules, whose rules pass and play whenever no rule here fires.  Networks predict and assess;
+# only rules prescribe.
+
+class outlook.play: playing by what the advisers say, before the strategy's own rules
+
+rule outlook.best in outlook.play weight 100
+  reason "Of every card, played out over imagined deals, this one leaves the best chance of finishing first."
+  when
+    the outlook is known
+  then play the card with the best outlook

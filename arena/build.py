@@ -26,7 +26,7 @@ SDK = Path(os.environ.get("WASI_SDK_PATH", "/opt/wasi-sdk"))
 OUT = REPO / "arena" / "out"
 OURS = ("hearts", "rulebook")
 # The package data the players read, as pyproject.toml lists it.
-DATA = ["hearts/players/data/*", "hearts/players/expert/*.rules"]
+DATA = ["hearts/players/data/*", "hearts/players/expert/*.rules", "hearts/players/chimera/*.rules"]
 # What starting the interpreter imports before _arena_main runs, and isn't frozen into CPython already.
 STARTUP = ["encodings", "encodings.aliases", "encodings.utf_8", "encodings.latin_1", "encodings.ascii"]
 

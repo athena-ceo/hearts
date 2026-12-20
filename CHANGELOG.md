@@ -4,6 +4,30 @@
 
 ## [Unreleased]
 
+### 2026-12-20
+
+- **Chimera, a neuro-symbolic player: readable rules choose, a look-ahead only vetoes** (Harley; `docs/design/CHIMERA.md`,
+  `hearts/players/chimera/`, `make_bot("chimera-v4")`). Built on Expert v2's rules, with advisers the rules read by name
+  (`outlook`: every legal card played out over imagined deals by Heartthrob v6's look-ahead; `hands`: the belief network's
+  chances that an opponent holds a card or is void in a suit). The rules play first; the look-ahead overrules a card only
+  when it gives up more than `OverruleMargin` (1 point of chance of finishing first), and it always plays the rules' card
+  out to the end against its best alternative. At margin 1 the rules choose about 82% of contested cards (trick 3 on, with
+  a choice), every pass and every first trick, at the look-ahead's strength within the noise (−0.7 ± 2.2). Versions:
+  v1 passes hearts from the 8 (+3.2 ± 1.7 over v0); v2 adds two play rules; v3 the veto with a margin; v4 three passing
+  rules found by rating every single-card exchange between Chimera's pass and the network's with a pass referee (keep high
+  hearts with two low ones; keep the high cards of a 5+ side suit; passing right with the queen and four spades, pass
+  her): +2.1 ± 1.5 and +2.6 ± 1.6 over v3. Against Narcissus's program: −1.6 ± 1.8 at a mixed table, ahead at a table of
+  networks; about 18 first places per 100 below Heartthrob v6 (the pass about 6, the look-ahead without the network's card
+  as a default about 12). Rejected, measured: Harley's void and spade passing rules, never shooting from the pass, two
+  lead and two play rules. Found on the way: a card the look-ahead drops after its first deals must count as rejected.
+  `arena/build.py` and `pyproject.toml` carry `players/chimera/*.rules`; `arena/build.sh chimera-v4` builds a 14.1 MB
+  program.
+- **Exact search much faster, same choices** (`arena/hrules.c`, `expert/playout.py`). Two cut-offs in the last-tricks
+  solver stop searching once no card can do better (the points already gone, or the trick already lost with points): 7
+  tricks from 174 ms to about 1–3 ms (99th percentile 39 ms), 6 tricks 3.0 to 0.1 ms; C and Python still agree.
+  Searching 5 or 6 tricks instead of Graybeard's 4 measured no gain.
+- **`Search(keep_first=...)`**: narrowing keeps the first candidate and the best other (as before) or the best two.
+
 ### 2026-12-08
 
 - **Heartthrob against Ava, Wren and Brooke, decision by decision** (`arena/ava.py`, `docs/design/arena-ava-study.md`

@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v1 (2026-12-19): v0 with the first pass rule judged by the pass referee.  Over 300 positions, each pass played
+# out 300 times by HeartsNet 2: passing the highest heart while it is the 8 or higher leaves 0.30 ± 0.11 points a deal
+# fewer than the 1986 rule (higher than the jack); from the 10, 0.16; from the 6, 0.18; any heart, 0.32 more.
+
+rule pass.hi.h in minimizing.passout weight 90
+  reason "Hearts of 8 and above are the ones that take tricks late; pass them while they're the highest I hold."
+  when the highest of my hearts is higher than the 7 of hearts
+  then pass the highest of my hearts

@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v3 (2026-12-19): the rules play first.  The referee overrules the rules' card only when it rates it as giving
+# up more than the overrule margin of chance of finishing first; every other card is the rules' own.
+
+parameter OverruleMargin: the overrule margin = 1.0
+
+remove rule outlook.best
+
+rule outlook.overrule in outlook.play weight 100
+  reason "My rules' card gives up too much chance of finishing first, over imagined deals; this one is the best."
+  when
+    the outlook is known
+    the chance my rules' card gives up is above the overrule margin
+  then play the card with the best outlook

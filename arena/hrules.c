@@ -98,12 +98,17 @@ static void plays(Cards left, int leader, int n, Cards trick, int top, int winne
         return;
     }
     int player = (leader + n) & 3, best = 1000, before = -1;
+    /* Nobody can do better than nothing: once a card costs this player nothing, and no moon of theirs is possible, the
+       later cards can't be strictly better, so they need no search (the same choice, the highest card among equals). */
+    int floor = owner == SPLIT || (owner != NOBODY && owner != player) ? 0 : -1000;
     Cards hand = hand_of[player] & left, legal = hand, all = left | trick;
     if (n) {
         if (hand & SUIT(top / 13)) legal = hand & SUIT(top / 13);
     } else if (!(HEARTS & ~left) && (hand & ~HEARTS)) {
         legal = hand & ~HEARTS;
     }
+    /* Nor a moon of theirs, when this trick holds points that someone else is winning and none of their cards beats. */
+    if (floor && n && winner != player && points(trick) && !(legal & SUIT(top / 13) & ABOVE(top))) floor = 0;
     while (legal) {
         int c = HIGH(legal), its[4];
         legal &= ~BIT(c);
@@ -115,6 +120,7 @@ static void plays(Cards left, int leader, int n, Cards trick, int top, int winne
         int takes = !n || (c / 13 == top / 13 && c > top);
         plays(left & ~BIT(c), leader, n + 1, trick | BIT(c), takes ? c : top, takes ? player : winner, owner, its);
         if (its[player] < best) best = its[player], memcpy(cost, its, sizeof its);
+        if (best <= floor) break;
     }
 }
 

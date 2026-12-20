@@ -19,7 +19,7 @@ test = ["pytest>=8", "pytest-timeout>=2", "httpx>=0.27"]
 include = ["hearts*", "rulebook*"]
 
 [tool.setuptools.package-data]
-hearts = ["players/data/*", "players/expert/*.rules", "players/expert/variants/*.rules"]
+hearts = ["players/data/*", "players/expert/*.rules", "players/expert/variants/*.rules", "players/chimera/*.rules"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

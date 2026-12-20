@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v4 (2026-12-19): v3, passing high hearts only without two low ones to duck under.  Found by gap analysis: on
+# 400 fresh positions, every single-card exchange between Chimera's pass and the network's was rated by the pass
+# referee; holding 4+ hearts with 2+ below the 7, the network keeps its hearts (0.2 passed) where Chimera passed two,
+# about a point a deal.  This rule leaves 0.14 ± 0.06 points a deal fewer than v3's pass there.
+
+rule pass.hi.h in minimizing.passout weight 90
+  reason "High hearts are dangerous only without low ones to duck under; with two low hearts, I keep them."
+  when
+    the highest of my hearts is higher than the 7 of hearts
+    let the low be my hearts lower than the 7 of hearts
+    the number of the low is below 2
+  then pass the highest of my hearts
+
+# Second gap round (600 positions): the network keeps the high cards of a long side suit.  Picking the highest side card
+# only from suits of 4 or fewer: 0.067 ± 0.037 points a deal; confirmed on 600 fresh positions, 0.046 ± 0.045.
+rule pass.hi.not.long in minimizing.passout weight 55
+  reason "A high card in a long side suit can be kept: with five or more, I can lose the lead in it late."
+  when
+    let the pick be the highest of (my hand except spades) in suits where i hold at most 4
+    the pick exists
+  then pass the pick
+
+# Third: hands with the queen and four spades (900 targeted hands, pass referee).  Passing right, passing the queen
+# gains 0.69 ± 0.16 points a deal on those hands; passing left or across, nothing (or a loss with the ace or king).
+rule pass.q.right in minimizing.passout weight 105
+  reason "Passing right, the queen goes to the player who plays after me: she can no longer be dropped on my trick."
+  when
+    the queen is in my spades
+    the number of my spades is below 5
+    the receiver of my pass is the right opponent
+  then pass the queen

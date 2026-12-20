@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v2 (2026-12-19): v1 with two play rules suggested by the referee's confident choices.  Played by the rules
+# alone at a table of three expert-v2, against v1's rules alone: each +0.5 to +0.6 first places in 100 over 6,000
+# games; both together +1.0 ± 0.3 over 12,000 fresh games.
+
+rule dump.dangerous in dump.play weight 79
+  reason "Throwing my high card in a short suit where lower cards are still out: it would take a trick later."
+  when
+    let the risky be my dangerous cards in suits where i hold at most 2 that are also in my legal cards
+    the risky are not empty
+  then play the highest of the risky
+
+rule lead.heart in lead.play weight 40
+  reason "Leading a heart, having no lower card that can't win in another suit."
+  when my legal cards in hearts are not empty
+  then play the highest of my losers in hearts

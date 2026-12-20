@@ -82,8 +82,9 @@ class Search(Network):
 
     def __init__(self, name=None, weights=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
                  leads=False, per_move=1750, per_deal=9000, narrow=8, every_deal=False,
-                 late=None, late_deals=None):
+                 late=None, late_deals=None, keep_first=True):
         super().__init__(name, weights)
+        self.keep_first = keep_first  # narrowing keeps the first candidate (the network's card) and the best other
         self.deals = deals        # at most this many deals of the hidden cards
         self.margin = margin      # how much better another card must be to replace the network's
         self.top = top            # try only the network's `top` favourite cards (None: every legal card)
@@ -159,7 +160,8 @@ class Search(Network):
         while deals < self.most_deals(view):
             if deals == self.narrow and len(live) > 2:
                 # From here on, only the network's card and the best of the others: the comparison that decides.
-                live = [live[0], max(live[1:], key=values.get)]
+                live = ([live[0], max(live[1:], key=values.get)] if self.keep_first
+                        else sorted(live, key=values.get, reverse=True)[:2])
             # The most one deal can cost: a network call for every card still to be played after ours, in each play-out.
             if used + len(live) * (len(inference.unseen) + len(view["hand"]) - 1) > allowance:
                 break
