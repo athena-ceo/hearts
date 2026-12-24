@@ -35,11 +35,13 @@ typedef struct {
     /* The play-outs' network, in single precision (cheaper, and four to a SIMD lane): w1 by columns, w2 by columns
      * (one row per first-layer unit), each input's factor rounded to float.  Weights.scores32 is its Python twin. */
     float *f1, *f2, *fscale;
+    int light;                          /* a rival's: the single-precision part only (load_light) */
 } Net;
 
 static void net_free(PyObject *capsule) {
     Net *n = PyCapsule_GetPointer(capsule, "hnet");
     if (n) {
+        if (n->light) free(n->b1); /* the head of its one block of biases and outputs */
         free(n->w1);
         free(n->c1);
         free(n->d2);
@@ -47,6 +49,68 @@ static void net_free(PyObject *capsule) {
         free(n->f1), free(n->f2), free(n->fscale);
         free(n);
     }
+}
+
+/* A rival's network (players/rivals.py): only what play-outs and readings need, in single precision, from a file of signed
+ * bytes: inputs, hidden (big-endian uint16), then for each layer its rows (a float32 step and the values), then its biases.
+ * Its w1, c1, d2 and scale stay NULL: scores() refuses it. */
+static float big_float(const unsigned char *p) {
+    unsigned int v = (unsigned int)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
+    float f;
+    memcpy(&f, &v, 4);
+    return f;
+}
+
+static PyObject *load_light(PyObject *self, PyObject *args) {
+    Py_buffer view;
+    PyObject *factors;
+    if (!PyArg_ParseTuple(args, "y*O", &view, &factors)) return NULL;
+    const unsigned char *p = view.buf;
+    int I = view.len < 4 ? 0 : p[0] << 8 | p[1], H = view.len < 4 ? 0 : p[2] << 8 | p[3];
+    Py_ssize_t want = 4 + (Py_ssize_t)H * (I + 8) + (Py_ssize_t)H * (H + 8) + (Py_ssize_t)OUTPUTS * (H + 8);
+    PyObject *fs = PySequence_Fast(factors, "scale must be a sequence");
+    if (!fs || H < 1 || H > MAX_HIDDEN || view.len != want || PySequence_Fast_GET_SIZE(fs) != I) {
+        Py_XDECREF(fs);
+        PyBuffer_Release(&view);
+        if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "unexpected size for a rival's network");
+        return NULL;
+    }
+    Net *n = calloc(1, sizeof(Net));
+    if (n) {
+        n->f1 = malloc(sizeof(float) * H * I), n->f2 = malloc(sizeof(float) * H * H), n->fscale = malloc(sizeof(float) * I);
+        n->b1 = malloc(sizeof(float) * (H + H + (size_t)OUTPUTS * H + OUTPUTS));
+    }
+    if (!n || !n->f1 || !n->f2 || !n->fscale || !n->b1) {
+        if (n) free(n->f1), free(n->f2), free(n->fscale), free(n->b1);
+        free(n);
+        Py_DECREF(fs);
+        PyBuffer_Release(&view);
+        return PyErr_NoMemory();
+    }
+    n->light = 1, n->inputs = I, n->hidden = H;
+    n->b2 = n->b1 + H, n->w3 = n->b2 + H, n->b3 = n->w3 + OUTPUTS * H;
+    p += 4;
+    for (int layer = 0; layer < 3; layer++) {
+        int rows = layer < 2 ? H : OUTPUTS, columns = layer ? H : I;
+        float *bias = layer == 0 ? n->b1 : layer == 1 ? n->b2 : n->b3;
+        for (int r = 0; r < rows; r++) {
+            float step = big_float(p);
+            p += 4;
+            for (int c = 0; c < columns; c++) {
+                float v = step * (float)(signed char)p[c];
+                if (layer == 0) n->f1[c * H + r] = v;
+                else if (layer == 1) n->f2[c * H + r] = v;
+                else n->w3[r * H + c] = v;
+            }
+            p += columns;
+        }
+        for (int r = 0; r < rows; r++, p += 4) bias[r] = big_float(p);
+    }
+    for (int i = 0; i < I; i++) n->fscale[i] = (float)PyFloat_AsDouble(PySequence_Fast_GET_ITEM(fs, i));
+    Py_DECREF(fs);
+    PyBuffer_Release(&view);
+    PyObject *capsule = PyErr_Occurred() ? NULL : PyCapsule_New(n, "hnet", net_free);
+    return capsule;
 }
 
 static PyObject *load(PyObject *self, PyObject *args) {
@@ -193,6 +257,10 @@ static PyObject *scores(PyObject *self, PyObject *args) {
     if (!PyArg_ParseTuple(args, "OO!O", &capsule, &PyDict_Type, &x, &legal)) return NULL;
     Net *n = PyCapsule_GetPointer(capsule, "hnet");
     if (!n) return NULL;
+    if (n->light) {
+        PyErr_SetString(PyExc_ValueError, "a rival's network has no double precision");
+        return NULL;
+    }
     int *idx;
     double *val;
     int m = inputs_from(x, &idx, &val);
@@ -524,6 +592,36 @@ static float output32(const Net *n, const float *h2, int card) {
     return total + n->b3[card];
 }
 
+/* scores32(network, x, legal) -> the output for each legal card in single precision, as Weights.scores32 computes it. */
+static PyObject *scores32(PyObject *self, PyObject *args) {
+    PyObject *capsule, *x, *legal;
+    if (!PyArg_ParseTuple(args, "OO!O", &capsule, &PyDict_Type, &x, &legal)) return NULL;
+    Net *n = PyCapsule_GetPointer(capsule, "hnet");
+    if (!n) return NULL;
+    int *idx;
+    double *val;
+    int m = inputs_from(x, &idx, &val);
+    if (m < 0) return NULL;
+    float h2[MAX_HIDDEN];
+    hidden32(n, m, idx, val, h2);
+    free(idx), free(val);
+    PyObject *seq = PySequence_Fast(legal, "legal must be a sequence");
+    if (!seq) return NULL;
+    Py_ssize_t count = PySequence_Fast_GET_SIZE(seq);
+    PyObject *out = PyList_New(count);
+    for (Py_ssize_t k = 0; out && k < count; k++) {
+        long c = PyLong_AsLong(PySequence_Fast_GET_ITEM(seq, k));
+        if (c < 0 || c >= OUTPUTS) {
+            if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "not a card");
+            Py_CLEAR(out);
+            break;
+        }
+        PyList_SET_ITEM(out, k, PyFloat_FromDouble(output32(n, h2, (int)c)));
+    }
+    Py_DECREF(seq);
+    return out;
+}
+
 /* The network's card for this seat: the legal card of highest output, the first in DECK order among equals. */
 static int choose(const Net *n, const Table *t, int seat, Cards legal) {
     double x[1024] = {0};
@@ -582,8 +680,15 @@ static PyObject *playout(PyObject *self, PyObject *args) {
     if (!PyArg_ParseTuple(args, "OOiOKkOipOiiKOi|ii", &capsule, &hands, &leader, &trick, &seen, &voids, &taken, &tricks,
                           &broken, &totals, &direction, &me, &passed, &received, &card, &jack, &jack_scores))
         return NULL;
-    Net *n = PyCapsule_GetPointer(capsule, "hnet");
-    if (!n) return NULL;
+    /* One network for every seat, or a list of four, by seat 1-4. */
+    Net *by[4];
+    int several = PyList_Check(capsule);
+    if (several && PyList_GET_SIZE(capsule) != 4) {
+        PyErr_SetString(PyExc_ValueError, "one network, or one per seat");
+        return NULL;
+    }
+    for (int i = 0; i < 4; i++)
+        if (!(by[i] = PyCapsule_GetPointer(several ? PyList_GET_ITEM(capsule, i) : capsule, "hnet"))) return NULL;
     memset(&t, 0, sizeof t);
     long long h[4], r[4], k[4], tot[4], on[4];
     if (numbers(hands, 4, 4, h) < 0 || numbers(received, 4, 4, r) < 0 || numbers(taken, 4, 4, k) < 0 ||
@@ -603,7 +708,7 @@ static PyObject *playout(PyObject *self, PyObject *args) {
             if (!(legal & (legal - 1))) {
                 chosen = __builtin_ctzll(legal);
             } else {
-                chosen = choose(n, &t, seat, legal);
+                chosen = choose(by[seat], &t, seat, legal);
                 calls++;
             }
         }
@@ -705,13 +810,6 @@ typedef struct {
     float *next;
     int bad;
 } Reader;
-
-static float big_float(const unsigned char *p) {
-    unsigned u = (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3];
-    float v;
-    memcpy(&v, &u, 4);
-    return v;
-}
 
 static float *read_vector(Reader *r, int count) {
     float *out = r->next;
@@ -1066,6 +1164,8 @@ static PyMethodDef methods[] = {
     {"guesses", guesses, METH_VARARGS, "guesses(...) -> deals of the unseen cards"},
     {"readings", readings, METH_VARARGS, "readings(network, ...) -> how well a card played fits each hand"},
     {"load", load, METH_VARARGS, "load(weights, inputs) -> a network"},
+    {"load_light", load_light, METH_VARARGS, "load_light(file, scale) -> a rival's network, for play-outs and readings"},
+    {"scores32", scores32, METH_VARARGS, "scores32(network, x, legal) -> scores in single precision"},
     {"scores", scores, METH_VARARGS, "scores(network, x, legal) -> the output for each legal card"},
     {"layout", layout, METH_VARARGS, "layout(offsets): where each input group starts"},
     {"playout", playout, METH_VARARGS, "playout(network, ...) -> (taken, calls): the rest of a deal"},

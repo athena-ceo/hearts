@@ -15,8 +15,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   the rules by `key=value`. From **February 1** INIT no longer says `std-1`, and programs built before 2026-12-22 (but for
   Chimera v5 and later) stop with an error on it: Heartthrob and Graybeard must be replaced by then. A bot needs every
   variant to be in the arena's global ranking.
-- **Built, not uploaded:** `network-2-omnibus` (Heartthrob), `expert-v8` (Graybeard), `chimera-v7-omnibus` (Chimera), in
-  `arena/out/`. What they do and what was measured: CHANGELOG, 2026-12-22. Harley uploads them.
+- **Uploaded:** `network-2-rivals` (Heartthrob v7), which plays the variants and takes the place of `network-2-omnibus`.
+- **Built, not uploaded:** `expert-v8` (Graybeard), `chimera-v7-omnibus` (Chimera), in `arena/out/`. What they do and what was measured: CHANGELOG, 2026-12-22. Harley uploads them.
 - **Memory is the tight limit:** Heartthrob's program needs about 62 of the arena's 64 MiB to start. Read the belief
   network first, and check a new program on the arena's runner (`arena/practice.py`), not only with `arena/check.py`,
   which sets no limit.
@@ -196,6 +196,12 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Heartthrob v6, `network-2-belief-5` (2026-12-17), ready for Harley to upload:** v5 with a belief network taught
   further on 120,000 home games with the real Ava v5 and Wren v6 (`data/BELIEF-5`); about +1.3 ± 1.0 over v5. More games
   no longer help, and teaching the playing network from the search didn't either (CHANGELOG).
+- **Heartthrob v7, `network-2-rivals` (2026-12-23), live at the arena** (`arena/out/heartthrob-v7.wasm`, sha256
+  1d8811d8…d5b7; 1st at 2721 ± 57 after 2,146 games on 2026-12-24): v6 with copies of Wren v9, Ava v11 and Deep-CFR, which it recognises from the cards they played and imagines
+  as themselves; it also plays the arena's variants. +3 first places in 100 over v6 when its copies match the bots, about
+  +1 (within chance) when they are a version off, nothing against others (CHANGELOG). So the copies want teaching again
+  when those bots change: `out/heartthrob-v7-training/` (local; `clonedata.py`, `clone3.py`, `quant.py`), from the newest games
+  of `arena/collect.py --bot`. Fuel: `drive.py` and `fuel3.py` there, on fixed seeds.
 - **Shared bots (2026-12-15):** authors can share a version's module; Harley shared Heartthrob v5, Narcissus v1 and
   Graybeard v4. The arena's guide lets others play, train against, take apart and imitate a shared bot, never pass it on
   or enter it, so modules stay out of the repository. Wren v6 is in `arena/out/wren-v6.wasm` (local); the adapter that

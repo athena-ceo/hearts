@@ -25,6 +25,7 @@ except ImportError:
     _hnet = None
 
 OMNIBUS = "-OMNIBUS"  # ends the name of a network file trained in the arena's Omnibus
+OUTPUTS = 52
 HIDDEN = 256          # HeartsNet's, and every network's until 2026-12-06
 WIDER = (384, 512)    # the other hidden sizes a network file may have (arena/hnet.c holds up to 512)
 

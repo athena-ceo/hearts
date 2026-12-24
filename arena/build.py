@@ -147,7 +147,8 @@ def recorded(package, name):
     read.append(name.rpartition("/")[2])
     return get_data(package, name)
 pkgutil.get_data = recorded
-make_bot({kind!r})
+bot = make_bot({kind!r})
+read += getattr(bot, "files", ())  # what it reads only when a game needs it
 print(*read)
 """
 
@@ -165,7 +166,7 @@ def data_files(kind):
     files = {}
     for pattern in DATA:
         for path in sorted(BACKEND.glob(pattern)):
-            if path.is_file() and (not path.name.startswith(("HEARTSNET", "BELIEF")) or path.name in networks):
+            if path.is_file() and (not path.name.startswith(("HEARTSNET", "BELIEF", "CHIMERA-", "RIVAL-")) or path.name in networks):
                 files[f"/bundle/{path.relative_to(BACKEND)}"] = path.read_bytes()
     return files
 

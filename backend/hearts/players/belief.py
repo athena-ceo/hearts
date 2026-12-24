@@ -311,11 +311,15 @@ class BeliefSearch(Search):
             places = {}
             for hands in dealt:
                 places.setdefault(hands[o] | since, len(places))
-            fits = readings(self.reader or self.weights, request, public, card, list(places))
+            fits = readings(self.reading(request["seat"]), request, public, card, list(places))
             read += len(places)
             weight = [w * fits[places[hands[o] | since]] for w, hands in zip(weight, dealt)]
         dealt = rng.choices(dealt, weight, k=self.most_deals(view))
         return map(cards_of, dealt).__next__, math.ceil(read * READING)
+
+    def reading(self, seat):
+        """The network that reads the cards this opponent has played."""
+        return self.reader or self.weights
 
 
 def cards_of(hands):

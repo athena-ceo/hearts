@@ -6,6 +6,29 @@
 
 ### 2026-12-23
 
+- **Heartthrob v7: the look-ahead that knows its rivals** (Harley; `make_bot("network-2-rivals")`, `players/rivals.py`), entered
+  by Harley on 2026-12-23. It carries a copy of Wren v9, Ava v11 and Deep-CFR (`data/RIVAL-*`, 216 KB each):
+  networks of HeartsNet 2's shape taught those bots' choices, first (Wren, Ava) on 48,000 home games with the shared
+  Wren v6 and Ava v5, then on the arena's public games. On games kept aside they predict 77.9% of Wren v9's choices and
+  77.6% of Ava v11's; HeartsNet 2 predicts 77.4% and 72.7% (passes included).
+  - *Who sits where:* the arena doesn't say. After each deal, every hand being known, each network is asked how likely it
+    was to play the cards each opponent played; nine times in ten that tells after three deals.
+  - *The look-ahead:* each guessed deal is played out with every opponent as one of its likely bots, and its past cards
+    are read as the likeliest one's. Where the jack of diamonds scores it plays exactly as `network-2-omnibus`.
+  - *Measured over v6, first places in 100, same deals and seats:* with copies of the very bots it met (the real Wren v6
+    and Ava v5) +3.0 ± 1.3 (6,400 games, the prototype) and +3.1 ± 2.0 (3,200, this code; half of the same deals); with
+    today's copies against those older bots +1.1 ± 1.9 (3,200); at two tables of bots it has no copy of -0.8 ± 2.3 and
+    -0.1 ± 2.2 (2,400 each). Never measured at home against Wren v9 or Ava v11 themselves.
+  - *At the arena* (2026-12-24, 07:30 local): 1st, 2721 ± 57 after 2,146 games, 34.5% first places, no forfeit; Wren v9 2710 ± 38,
+    Ava v11 2692 ± 41; v6 ended at 2685 after 2,564.
+  - *Not kept:* one copy pooled from the whole field, and copies 512 wide (no better than 256).
+  - *Arena program:* 15,687,474 bytes, starts within the 64 MiB, no forfeit in 48 games on the arena's runner, at most
+    71% of a move's fuel and 83% of a deal's. One late move had used 89%, so late moves stop at 3,000 network calls
+    (`LATE_CALLS`): no card changed in 2,608. `arena/check.py`: the same cards as at home in Standard, Omnibus to 50,
+    Moon -26 and games to 50.
+  - `arena/hnet.c`: a light network in single precision only (`load_light`, `scores32`), and play-outs with a network per
+    seat. `arena/build.py`: a program carries `CHIMERA-*` and `RIVAL-*` files only when its player reads them.
+
 - **Chimera v7: the first readable Chimera stronger than v5** (Harley; `make_bot("chimera-v7")`, `chimera-v7.rules`,
   `chimera/costs.py`, `SteadySearch` in `chimera/foresight.py`). Two small networks say what will happen (my points, the
   queen, my moon, an opponent's) after each hand I could keep (`data/CHIMERA-HANDS`) and after each legal card

@@ -6,6 +6,7 @@ from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES
 from .clown import Clown
 from .conservative import Conservative
 from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, Expert, with_omnibus
+from .rivals import RivalSearch
 from .network import Network, shared_weights
 from .search import Search
 
@@ -70,6 +71,12 @@ EXPERIMENTS = {"chimera-v0": lambda name: Chimera(name or "Chimera v0"),
                                                               omnibus=shared_weights(OMNIBUS_NET), per_move=4200,
                                                               per_deal=20400, every_deal=True, margin=0.02,
                                                               tricks=(2, 12), leads=True, late=7, late_deals=200),
+               "network-2-rivals": lambda name: RivalSearch(name or "HeartsNet 2, knowing its rivals",
+                                                            belief=shared_belief("BELIEF-5"),
+                                                            weights=shared_weights("HEARTSNET-2"),
+                                                            omnibus=shared_weights(OMNIBUS_NET), per_move=4200,
+                                                            per_deal=20400, every_deal=True, margin=0.02,
+                                                            tricks=(2, 12), leads=True, late=7, late_deals=200),
                "network-4-search-3": lambda name: Search(name or "HeartsNet 4, looking ahead in every deal",
                                                          weights=shared_weights("HEARTSNET-4"), per_move=4200,
                                                          per_deal=21600, every_deal=True, margin=0.02,

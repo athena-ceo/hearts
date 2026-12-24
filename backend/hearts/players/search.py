@@ -145,6 +145,10 @@ class Search(Network):
     def most_deals(self, view):
         return self.late_deals if self.is_late(view) else self.deals
 
+    def most_calls(self, view):
+        """The network calls this move may take."""
+        return self.per_move
+
     def dealer(self, view, inference, rng, allowance):
         """A function that deals the hidden hands once more, and what preparing it cost, in network calls (out of
         `allowance`): here, at random among the deals consistent with what is certain (belief.py guesses better)."""
@@ -158,7 +162,7 @@ class Search(Network):
         which = (view.get("deal"), tuple(view.get("scores") or ()))
         if self.spent[0] != which:
             self.spent = (which, 0)
-        allowance = min(self.per_move, self.per_deal - self.spent[1])
+        allowance = min(self.most_calls(view), self.per_deal - self.spent[1])
         inference = from_view(view)
         public = Public(view.get("history") or [])
         key = repr((seat, sorted(view["hand"]), [t["cards"] for t in view.get("history") or []],
@@ -222,7 +226,7 @@ class Search(Network):
                              "received": received.get(to_play, [])}
                     x, indices = encode(other, public=public, inputs=self.weights.inputs,
                                         jack=self.weights.jack_in(view))
-                    scores = self.weights.scores32(x, indices)  # in single precision, as hnet.c's play-outs
+                    scores = self.playing(to_play, seat).scores32(x, indices)  # in single precision, as hnet.c's play-outs
                     chosen = DECK[indices[scores.index(max(scores))]]
                     calls += 1
             hands[to_play].remove(chosen)
@@ -249,13 +253,21 @@ class Search(Network):
         if direction and view.get("passed"):
             received[(seat - 1 + PASS_OFFSET[direction]) % 4] = mask(view["passed"])
         voids = sum(1 << (4 * (s - 1) + "CDHS".index(suit)) for s, suit in public.voids)
-        taken, calls, jack = _hnet.playout(self.weights.native, [mask(hands[s]) for s in range(1, 5)],
+        taken, calls, jack = _hnet.playout(self.natives(seat), [mask(hands[s]) for s in range(1, 5)],
                                      view["trick"]["leader"], [INDEX[c] for c in view["trick"]["cards"]],
                                      mask(public.seen), voids, public.taken, public.tricks,
                                      bool(view.get("hearts_broken")), view.get("scores") or [0, 0, 0, 0],
                                      DIRECTION_INDEX.get(direction, 3), seat, mask(view.get("passed") or []),
                                      received, INDEX[card], public.jack or 0, self.weights.jack_in(view))
         return self.worth(view, taken, jack), calls
+
+    def playing(self, seat, me):
+        """The network that plays this seat in play-outs, `me` deciding: ours for everyone (rivals.py knows better)."""
+        return self.weights
+
+    def natives(self, me):
+        """playing(), for hnet.c: one network, or a list of four by seat."""
+        return self.weights.native
 
     def worth(self, view, taken, holder):
         """What a deal played out is worth to this seat, from the points each seat took and the seat that took the jack of
