@@ -37,6 +37,15 @@ RULES_V6 = load_text(pkgutil.get_data(__package__, "expert-v6.rules").decode(), 
 RULES_V7 = load_text(pkgutil.get_data(__package__, "expert-v7.rules").decode(), VOCABULARY, RULES_V4, failure=RuleError,
                      path=HERE / "expert-v7.rules")
 
+
+
+def with_omnibus(rules, path=None):
+    """These rules with the ones for the jack of diamonds (omnibus.rules, or a file), for games where it scores -10."""
+    text = Path(path).read_text() if path else pkgutil.get_data(__package__, "omnibus.rules").decode()
+    return load_text(text, VOCABULARY, rules, failure=RuleError,
+                     path=HERE / "omnibus.rules")
+
+
 # The strategies: the rule classes each asks, in order, for passing and for playing in each mode.  The 1986 strategies
 # have one class each.  Expert v2's Shortening has its own rules first and the Minimizing rules after them, so it holds
 # only what differs from Minimizing; the 1986 rules never adopt it.
@@ -60,4 +69,5 @@ def variant(name_or_path):
     return load(path, VOCABULARY, RULES_1986)
 
 
-__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant"]
+__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant",
+           "with_omnibus"]

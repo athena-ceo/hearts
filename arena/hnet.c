@@ -225,6 +225,7 @@ typedef unsigned long long Cards;
 #define SUIT_OF(c) ((c) / 13)
 #define SUIT_MASK(s) (0x1FFFULL << (13 * (s)))
 #define QUEEN 49 /* SQ */
+#define JACK 22  /* DJ */
 #define POINTS(c) ((c) == QUEEN ? 13 : SUIT_OF(c) == 2 ? 1 : 0)
 
 /* Where each input group starts, from network_features (layout): */
@@ -252,6 +253,7 @@ typedef struct {
     Cards hands[4], seen, mine_passed, received[4];
     int voids[4][4];     /* by seat 0-3 and suit: shown void */
     int taken[4], tricks, broken, leader, count, cards[4], direction, me;
+    int jack, jack_scores; /* the seat 1-4 that took the jack of diamonds, or 0; its score, as the network reads it */
     long totals[4];
 } Table;
 
@@ -471,6 +473,7 @@ static void encode_play(const Net *n, const Table *t, int seat, Cards legal, dou
             put(x, at_[L_TAKEN] + rel, (double)t->taken[i]);
             put(x, at_[L_HAS_POINTS] + rel, 1);
         }
+    if (t->jack && t->jack_scores) put(x, at_[L_TAKEN] + (t->jack - s + 4) % 4, t->taken[t->jack - 1] + t->jack_scores);
     if (t->broken) put(x, at_[L_BROKEN], 1);
     if (t->tricks == 0) put(x, at_[L_FIRST], 1);
     if (seen & BIT(QUEEN)) put(x, at_[L_QUEEN_GONE], 1);
@@ -561,21 +564,23 @@ static int numbers(PyObject *seq, int least, int most, long long *out) {
 }
 
 /* playout(network, hands, leader, trick, seen, voids, taken, tricks, broken, totals, direction, me, passed, received,
- * card) -> (taken, calls).  hands, received: four masks, by seat 1-4; trick: the cards on the table, in order; seen: the
+ * card, jack = 0, jack_scores = 0) -> (taken, calls, jack).  hands, received: four masks, by seat 1-4; trick: the cards on the table, in order; seen: the
  * cards of finished tricks; voids: a mask of bits 4 * (seat - 1) + suit; taken: points by seat this deal; direction: 0-3
- * as network_features.DIRECTION; me: the seat deciding (1-4), who plays `card` now; passed: the cards it passed. */
+ * as network_features.DIRECTION; me: the seat deciding (1-4), who plays `card` now; passed: the cards it passed;
+ * jack: the seat that has taken the jack of diamonds, 0 if nobody has, and at the end the seat that took it;
+ * jack_scores: what it scores, for a network that reads it (network_features.encode's jack). */
 static PyObject *playout(PyObject *self, PyObject *args) {
     PyObject *capsule, *hands, *trick, *taken, *totals, *received;
     Table t;
     unsigned long long seen, passed;
     unsigned long voids;
-    int tricks, broken, leader, direction, me, card;
+    int tricks, broken, leader, direction, me, card, jack = 0, jack_scores = 0;
     if (!laid_out) {
         PyErr_SetString(PyExc_RuntimeError, "layout() first");
         return NULL;
     }
-    if (!PyArg_ParseTuple(args, "OOiOKkOipOiiKOi", &capsule, &hands, &leader, &trick, &seen, &voids, &taken, &tricks,
-                          &broken, &totals, &direction, &me, &passed, &received, &card))
+    if (!PyArg_ParseTuple(args, "OOiOKkOipOiiKOi|ii", &capsule, &hands, &leader, &trick, &seen, &voids, &taken, &tricks,
+                          &broken, &totals, &direction, &me, &passed, &received, &card, &jack, &jack_scores))
         return NULL;
     Net *n = PyCapsule_GetPointer(capsule, "hnet");
     if (!n) return NULL;
@@ -590,7 +595,7 @@ static PyObject *playout(PyObject *self, PyObject *args) {
     }
     for (int i = 0; i < t.count; i++) t.cards[i] = (int)on[i];
     t.seen = seen, t.mine_passed = passed, t.tricks = tricks, t.broken = broken, t.leader = leader;
-    t.direction = direction, t.me = me - 1;
+    t.direction = direction, t.me = me - 1, t.jack = jack, t.jack_scores = jack_scores;
     int seat = me - 1, chosen = card, calls = 0;
     for (;;) {
         if (chosen < 0) {
@@ -624,11 +629,13 @@ static PyObject *playout(PyObject *self, PyObject *args) {
         }
         int winner = (t.leader - 1 + best) % 4; /* 0-3 */
         t.taken[winner] += worth;
+        for (int i = 0; i < 4; i++)
+            if (t.cards[i] == JACK) t.jack = winner + 1;
         t.tricks++;
         if (t.tricks == 13) break;
         t.leader = winner + 1, t.count = 0, seat = winner;
     }
-    return Py_BuildValue("([iiii]i)", t.taken[0], t.taken[1], t.taken[2], t.taken[3], calls);
+    return Py_BuildValue("([iiii]ii)", t.taken[0], t.taken[1], t.taken[2], t.taken[3], calls, t.jack);
 }
 
 /* ---- guessing the hidden hands: hearts/players/belief.py, the same steps ------------------------------------------ */

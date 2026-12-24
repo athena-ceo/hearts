@@ -3,7 +3,11 @@
 
 # Chimera: rules decide, networks advise
 
-Harley, 2026-12-19. Built and measured: v0 to v3 (see the CHANGELOG).
+Harley, 2026-12-19. Built and measured: v0 to v7 (see the CHANGELOG).
+
+**Where it stands (v7, 2026-12-23).** The rules choose first, in the pass as in the play. Networks and imagined deals then
+forecast what each choice leads to (my points, the queen, a moon of mine or an opponent's, the end of the game), and a
+second set of rules may change the choice for one of those reasons. No network is ever asked which card it would play.
 
 ## The idea
 

@@ -22,6 +22,14 @@ chance of finishing first, read from the score sheet (Graybeard's, hearts/player
 the game ends, times --first-scale: what the arena counts, and nothing else (Harley, 2026-12-13); the tricks keep paying
 the margin as they go, taken back at the end of the deal, so that they only guide.
 
+With --fast the games are played in C (selfplay/fastplay.c), in threads: some twenty times as many for the same processor.
+The network then keeps the inputs of the one it starts from, the duck and random bots stay away, and the reward is the
+margin.  --rules omnibus or moon-26 trains for one of the arena's variants (its guide, "Rules"); in Omnibus the learning
+network reads the jack of diamonds' score in the points taken, and the frozen ones, trained without it, don't.
+
+    selfplay/.venv/bin/python selfplay/train.py --name o1 --fast --rules omnibus --workers 5 --games-per-task 100 \\
+        --start backend/hearts/players/data/HEARTSNET-2 --judge backend/hearts/players/data/HEARTSNET-2 --lr 1e-4
+
 Every --evaluate-every iterations: games on fixed seeds, the network greedy in each seat in turn against three of
 --judge (HeartsNet by default, which comes first in exactly 25% of its own games).  Writes to out/selfplay/NAME: log.csv,
 latest.pt (resumes from it), best (the best evaluation so far) and iter-N, in HeartsNet's file format.
@@ -32,6 +40,7 @@ import multiprocessing as mp
 import random
 import sys
 import time
+from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +48,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fastplay  # noqa: E402
 import hearts_sim as sim  # noqa: E402
 from bots import DuckBot, RandomBot  # noqa: E402
 from netfile import read_weights, write_weights  # noqa: E402
@@ -63,11 +73,11 @@ class Policy(nn.Module):
     """HeartsNet's shape, `hidden` units wide, its first layer in two parts so that the new columns (from `known` on,
     the inputs the starting network did not read) can learn faster than the rest, which starts trained."""
 
-    def __init__(self, known, hidden=HIDDEN):
+    def __init__(self, known, hidden=HIDDEN, size=features.SIZE):
         super().__init__()
         self.known = known
         self.old = nn.Linear(known, hidden)
-        self.new = nn.Linear(features.SIZE - known, hidden, bias=False)
+        self.new = nn.Linear(size - known, hidden, bias=False)
         self.rest = nn.Sequential(nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 52))
 
     def forward(self, x):
@@ -82,10 +92,10 @@ class Policy(nn.Module):
 class Net(nn.Module):
     """The policy and a value network beside it."""
 
-    def __init__(self, known, hidden=HIDDEN):
+    def __init__(self, known, hidden=HIDDEN, size=features.SIZE):
         super().__init__()
-        self.policy = Policy(known, hidden)
-        self.value = mlp(features.SIZE, 1)
+        self.policy = Policy(known, hidden, size)
+        self.value = mlp(size, 1)
 
     def start_from(self, layers, seed=0):
         """The policy's weights from a network file, the columns it lacks at zero.  If this policy is wider, the extra
@@ -259,6 +269,45 @@ def rollout(task):
     return [np.concatenate([b[i] for b in batches]) for i in range(5)], games
 
 
+def fast_rollout(task):
+    """rollout, in C: the same mix of games, but for the simple bots."""
+    policy, value, pool, frozen, games, seed, mid_share, bonus, rules = task
+    rng = random.Random(seed)
+    nets = [(policy, True)] + [(n, True) for n in pool] + [(n, False) for n in frozen]
+    seats, learn, starts, numbers = [], [], [], []
+    for _ in range(games):
+        if rng.random() < 0.4:
+            seats.append([0] * 4)
+            learn.append(15)
+        else:
+            four = [rng.randint(1, len(pool)) if pool and rng.random() < 0.38 else
+                    rng.randint(len(pool) + 1, len(pool) + len(frozen)) for _ in range(4)]
+            mine = rng.randrange(4)
+            four[mine] = 0
+            seats.append(four)
+            learn.append(1 << mine)
+        totals, number = mid_game(rng) if rng.random() < mid_share else ([rng.choice((0, 50))] * 4, 1)
+        starts.append(totals)
+        numbers.append(number)
+    _, _, parts, _ = fastplay.play(nets, seats, learn=learn, value=value, seed=seed, totals=starts, numbers=numbers,
+                                   rules=rules, bonus=bonus)
+    return parts, games
+
+
+def fast_evaluation(pool, policy, judge, workers, games, rules):
+    """run_evaluation, in C."""
+    nets = [(fastplay.load(policy), True), (judge, False)]
+
+    def some(seat):
+        seats = np.ones((games, 4), np.uint8)
+        seats[:, seat] = 0
+        first_seat, final, _, _ = fastplay.play(nets, seats, seed=10**6, rules=rules, greedy=True)
+        return (first_seat == seat).mean(), 1 + (final < final[:, [seat]]).sum(1).mean()
+
+    parts = pool.map(some, range(4))
+    return float(np.mean([p[0] for p in parts])), float(np.mean([p[1] for p in parts]))
+
+
 def evaluate(task):
     """Greedy, in each seat in turn against three HeartsNets, on fixed seeds: first places and average place."""
     policy, opponents, seeds = task
@@ -305,7 +354,11 @@ def main():
     parser.add_argument("--value-warmup", type=int, default=20, help="iterations in which only the value learns")
     parser.add_argument("--evaluate-every", type=int, default=20)
     parser.add_argument("--evaluate-games", type=int, default=400, help="deal seeds; four games on each")
+    parser.add_argument("--fast", action="store_true", help="play the games in C (see above)")
+    parser.add_argument("--rules", default="std-1", choices=("std-1", "moon-26", "omnibus"), help="with --fast")
     args = parser.parse_args()
+    if args.rules != "std-1" and not args.fast or args.fast and args.first_scale:
+        parser.error("the variants need --fast, and --fast pays the margin only")
     out = ROOT / "out" / "selfplay" / args.name
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(args.seed)
@@ -313,7 +366,9 @@ def main():
     heartsnet = read_weights(Path(args.judge).read_bytes()) if args.judge else read_weights(weights_file())
     frozen = [heartsnet] + [read_weights(Path(f).read_bytes()) for f in args.opponent]
     start = read_weights(Path(args.start).read_bytes()) if args.start else heartsnet
-    model = Net(start[0][0].shape[1], args.hidden or start[0][0].shape[0])
+    size = start[0][0].shape[1] if args.fast else features.SIZE
+    scale = torch.from_numpy(SCALE[:size])
+    model = Net(start[0][0].shape[1], args.hidden or start[0][0].shape[0], size)
     model.start_from(start, args.seed)
     slow = list(model.policy.old.parameters()) + list(model.policy.rest.parameters())
     new_lr = args.new_lr or args.score_lr
@@ -337,19 +392,24 @@ def main():
     limit = args.hours * 3600
     started = time.monotonic() - state["seconds"]
     py_rng = random.Random(args.seed * 7919 + state["iteration"])
-    with mp.get_context("spawn").Pool(args.workers) as pool:
+    if args.fast:
+        fast_frozen = [fastplay.load(n) for n in frozen]
+        fast_past = [fastplay.load(n) for n in state["pool"]]
+    with ThreadPool(args.workers) if args.fast else mp.get_context("spawn").Pool(args.workers) as pool:
         while time.monotonic() - started < limit:
             fraction = min((time.monotonic() - started) / limit, 1.0)
             for group in optimizer.param_groups:
                 group["lr"] = group["base"] * (1 - 0.8 * fraction)
             warming = state["iteration"] < args.value_warmup
             policy, value = model.policy.layers(), model.value_layers()
-            tasks = [(policy, value, state["pool"], frozen, args.games_per_task, py_rng.randrange(2**31),
-                      args.mid_game, args.first_bonus, args.first_scale) for _ in range(args.workers)]
-            results = pool.map(rollout, tasks)
+            nets = ((fastplay.load(policy), fastplay.load(value), fast_past, fast_frozen) if args.fast else
+                    (policy, value, state["pool"], frozen))
+            tasks = [(*nets, args.games_per_task, py_rng.randrange(2**31), args.mid_game, args.first_bonus,
+                      args.rules if args.fast else args.first_scale) for _ in range(args.workers)]
+            results = pool.map(fast_rollout if args.fast else rollout, tasks)
             obs, actions, logps, advantages, returns = [np.concatenate([r[0][i] for r in results]) for i in range(5)]
             state["games"] += sum(r[1] for r in results)
-            obs_t = torch.from_numpy(obs.astype(np.float32)) * torch.from_numpy(SCALE)
+            obs_t = torch.from_numpy(obs.astype(np.float32)) * scale
             actions_t = torch.from_numpy(actions.astype(np.int64))
             logps_t = torch.from_numpy(logps)
             advantages_t = torch.from_numpy(advantages)
@@ -381,7 +441,11 @@ def main():
                    *[round(float(np.mean([l[i] for l in losses])), 4) for i in range(3)]]
             if state["iteration"] % args.evaluate_every == 0:
                 policy = model.policy.layers()
-                rate, place = run_evaluation(pool, policy, heartsnet, args.workers, args.evaluate_games)
+                if args.fast:
+                    rate, place = fast_evaluation(pool, policy, fast_frozen[0], args.workers, args.evaluate_games, args.rules)
+                    fast_past = (fast_past + [fastplay.load(policy)])[-20:]
+                else:
+                    rate, place = run_evaluation(pool, policy, heartsnet, args.workers, args.evaluate_games)
                 row += [round(rate, 4), round(place, 3)]
                 if rate > state["best"] and not warming:
                     state["best"] = rate

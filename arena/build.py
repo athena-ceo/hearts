@@ -37,6 +37,7 @@ import _imp
 from _frozen_importlib import ModuleSpec
 
 OURS = {ours!r}
+FILES = {files!r}  # each a frozen expression, its bytes
 
 
 class Bundle:
@@ -64,11 +65,11 @@ class Bundle:
 
     @staticmethod
     def get_data(path):
-        import _arena_files
-        try:
-            return _arena_files.FILES[path]
-        except KeyError:
-            raise FileNotFoundError(path) from None
+        """The file's bytes, read from the program each time and kept by nobody but the caller: together the network files
+        would hold a tenth of the arena's 64 MiB for the whole game (2026-12-22)."""
+        if path not in FILES:
+            raise FileNotFoundError(path)
+        return eval(_imp.get_frozen_object(FILES[path]))
 
 
 sys.meta_path.insert(0, Bundle)
@@ -204,12 +205,13 @@ def build(kind, name):
     work.mkdir(exist_ok=True)
     found = modules_for()
     ours = {n: (f"/bundle/{p.relative_to(BACKEND)}", pkg) for n, (p, pkg) in found.items() if is_ours(n)}
-    bootstrap = BOOTSTRAP.format(ours=ours, kind=kind)
+    files = data_files(kind)
+    frozen_files = {path: f"_arena_file_{i}" for i, path in enumerate(files)}
+    bootstrap = BOOTSTRAP.format(ours=ours, files=frozen_files, kind=kind)
     entries = [(n, code_of(p, n), pkg) for n, (p, pkg) in sorted(found.items())]
     entries.append(("_arena_main", marshal.dumps(compile(bootstrap, "<frozen _arena_main>", "exec")), False))
-    files = data_files(kind)
-    entries.append(("_arena_files", marshal.dumps(compile(f"FILES = {files!r}\n", "<frozen _arena_files>", "exec")),
-                    False))
+    entries += [(frozen_files[path], marshal.dumps(compile(repr(data), f"<frozen {path}>", "eval")), False)
+                for path, data in files.items()]
     (work / "frozen.c").write_text(frozen_c(entries))
 
     clang = SDK / "bin" / "clang"
@@ -221,9 +223,11 @@ def build(kind, name):
     # floats at once) for the play-outs' network, which change no result: each sum keeps its order.
     run(clang, *flags, "-O3", "-msimd128", "-ffp-contract=off", "-c", REPO / "arena" / "hnet.c", "-o", work / "hnet.o")
     run(clang, *flags, "-O3", "-ffp-contract=off", "-c", REPO / "arena" / "hrules.c", "-o", work / "hrules.o")
+    run(clang, *flags, "-O3", "-ffp-contract=off", "-c", REPO / "arena" / "hcost.c", "-o", work / "hcost.o")
     raw = work / f"{name}.raw.wasm"
     run(clang, "--target=wasm32-wasip1", "-z", "stack-size=16777216", "-Wl,--stack-first",
         "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", work / "hnet.o", work / "hrules.o",
+        work / "hcost.o",
         WASI / "libpython3.14.a",
         *link_flags())
     out = OUT / f"{name}.wasm"

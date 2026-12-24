@@ -8,12 +8,15 @@ JSON-ready dict in `events`, enough to rebuild the game exactly.  `visible_to` s
 import random
 
 from .cards import DECK, DIRECTIONS, points
-from .rules import deal_scores, legal_cards, pass_target, trick_winner
+from .rules import STANDARD, deal_scores, jack_holder, legal_cards, pass_target, trick_winner
 
 
 # How a game is scored and ended: the 1986 rules (the shooter scores -26; the game ends past 100), or the Hearts Bot
-# Arena's std-1 (the others score 26; the game ends at 100, when the lowest total is unique).
-RULES = {"1986": {"moon": "1986", "end": "past"}, "std-1": {"moon": "adds", "end": "reaches"}}
+# Arena's std-1 (the others score 26; the game ends at 100, when the lowest total is unique) and its two variants from
+# January 4, 2027: Moon -26, and Omnibus, where the jack of diamonds scores -10.  A variant is told to the players.
+RULES = {"1986": {"moon": "1986", "end": "past"}, "std-1": {"moon": "adds", "end": "reaches"},
+         "moon-26": {"moon": "1986", "end": "reaches", "variant": {"moon": "1986", "jack": 0}},
+         "omnibus": {"moon": "adds", "end": "reaches", "variant": {"moon": "adds", "jack": -10}}}
 
 
 class IllegalMove(ValueError):
@@ -23,9 +26,10 @@ class IllegalMove(ValueError):
 class Deal:
     """One deal.  phase is "pass", "play" or "done"."""
 
-    def __init__(self, hands, direction, number=1, totals=(0, 0, 0, 0), moon="1986"):
+    def __init__(self, hands, direction, number=1, totals=(0, 0, 0, 0), moon="1986", variant=None):
         self.number = number
         self.moon = moon
+        self.variant = variant
         self.direction = direction
         self.totals = list(totals)
         self.dealt = [list(h) for h in hands]
@@ -106,7 +110,8 @@ class Deal:
             self.leader = winner
             self.cards = []
             if len(self.history) == 13:
-                self.scores = deal_scores(self.taken, self.moon)
+                self.scores = deal_scores(self.taken, self.moon, (self.variant or STANDARD)["jack"],
+                                          jack_holder(self.history))
                 self.phase = "done"
                 self.events.append({"type": "deal_end", "number": self.number, "scores": self.scores})
 
@@ -115,15 +120,18 @@ class Deal:
         i = seat - 1
         return seat_view(seat, self.number, self.direction, self.totals, self.phase, self.hands[i], self.passed[i],
                          self.received[i], self.history, self.leader, self.cards, self.broken, self.taken,
-                         self.to_play, self.legal(seat))
+                         self.to_play, self.legal(seat), self.variant)
 
 
 def seat_view(seat, number, direction, totals, phase, hand, passed, received, history, leader, cards, broken, taken,
-              to_play, legal):
+              to_play, legal, variant=None):
     """A position as the players read it, from what one seat knows: Deal.view for a seat at our table, and
-    hearts.arena for our seat at someone else's table."""
+    hearts.arena for our seat at someone else's table.  `variant` (rules.STANDARD's keys) is there only when the
+    scoring isn't Standard's."""
     view = {"seat": seat, "deal": number, "direction": direction, "hand": list(hand), "scores": list(totals),
             "phase": phase}
+    if variant:
+        view["variant"] = dict(variant)
     if phase == "pass" or (phase == "done" and not history):
         view.update(decision="pass", passed=list(passed), legal=list(hand) if not passed else [])
         return view
@@ -154,7 +162,9 @@ class Game:
     is reproducible from its seed and moves.
 
     `rules` "std-1" plays as the Hearts Bot Arena does instead: a moon adds 26 to each of the others, and the game ends
-    after the deal in which someone reaches over_score, if the lowest total is then unique; otherwise it goes on."""
+    after the deal in which someone reaches over_score, if the lowest total is then unique; otherwise it goes on.
+    "moon-26" and "omnibus" are the arena's variants of it.  The players of the arena's rules know one game, to 100: a
+    shorter one is the same game with the points it lacks already on every total, and that is how they are told it."""
 
     def __init__(self, seed=None, over_score=100, deals=None, rules="1986"):
         self.seed = seed
@@ -182,7 +192,9 @@ class Game:
             self.rng.shuffle(deck)
             hands = [deck[i * 13:(i + 1) * 13] for i in range(4)]
             direction = DIRECTIONS[(self.number - 1) % 4]
-        self.deal = Deal(hands, direction, self.number, self.totals, RULES[self.rules]["moon"])
+        rules = RULES[self.rules]
+        told = self.totals if rules["end"] == "past" else [t + 100 - self.over_score for t in self.totals]
+        self.deal = Deal(hands, direction, self.number, told, rules["moon"], rules.get("variant"))
         self._sync()
         return self.deal
 

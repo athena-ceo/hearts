@@ -7,6 +7,7 @@ HeartsNet 3 also what can be deduced of the hidden hands, and who could still be
 of spades above all (Harley, 2026-12-05: Heartthrob is left holding its queen until it must lead it).  A network reads
 the first `inputs` of them, and encode computes the later blocks only for a network that reads them."""
 from hearts import DECK, INDEX, SUITS, points
+from hearts.rules import JACK
 
 from .inference import from_record
 
@@ -67,6 +68,7 @@ class Public:
 
     def __init__(self, history=()):
         self.seen, self.voids, self.taken, self.tricks = set(), {}, [0, 0, 0, 0], 0
+        self.jack = None  # the seat that took the jack of diamonds
         for done in history:
             self.add(done)
 
@@ -79,12 +81,14 @@ class Public:
             if card[0] != suit:
                 self.voids.setdefault(((leader - 1 + i) % 4 + 1, suit))
         self.taken[done["winner"] - 1] += sum(points(c) for c in cards)
+        if JACK in cards:
+            self.jack = done["winner"]
         self.tricks += 1
 
     def copy(self):
         other = Public()
         other.seen, other.voids = set(self.seen), dict(self.voids)
-        other.taken, other.tricks = list(self.taken), self.tricks
+        other.taken, other.tricks, other.jack = list(self.taken), self.tricks, self.jack
         return other
 
 
@@ -161,10 +165,11 @@ def against_out(mine, seen, x):
             x[index] = value
 
 
-def encode(request, selected=(), public=None, inputs=SIZE):
+def encode(request, selected=(), public=None, inputs=SIZE, jack=0):
     """Return ({index: value}, [legal card indices]).  Values are raw: multiply by SCALED to use them.  `public`, if
     given, is the Public of the request's history.  `inputs`: how many the network reads (the deductions are computed
-    only if it reads them)."""
+    only if it reads them).  `jack`, for a network trained in Omnibus: what the jack of diamonds scores, counted in the
+    points of the seat that took it."""
     x = {}
     seat = request["seat"]
     for card in request["hand"]:
@@ -217,6 +222,8 @@ def encode(request, selected=(), public=None, inputs=SIZE):
             if taken[i]:
                 x[TAKEN + relative] = taken[i]
                 x[HAS_POINTS + relative] = 1
+            if jack and public.jack == i + 1:
+                x[TAKEN + relative] = taken[i] + jack
         if request.get("hearts_broken"):
             x[BROKEN] = 1
         if request.get("first_trick"):

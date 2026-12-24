@@ -4,6 +4,67 @@
 
 ## [Unreleased]
 
+### 2026-12-23
+
+- **Chimera v7: the first readable Chimera stronger than v5** (Harley; `make_bot("chimera-v7")`, `chimera-v7.rules`,
+  `chimera/costs.py`, `SteadySearch` in `chimera/foresight.py`). Two small networks say what will happen (my points, the
+  queen, my moon, an opponent's) after each hand I could keep (`data/CHIMERA-HANDS`) and after each legal card
+  (`data/CHIMERA-CARDS`); neither chooses. They were taught by outcomes: every choice played out once in the real deal.
+  - *The play:* each card's forecast starts from the network's, counted as 50 imagined deals, and v6's imagined deals
+    refine it from the third trick on. A deal that ends the game counts 13 points for or against. The rules change their
+    card for 0.3 points (v6: 0.8).
+  - *The pass:* the passing rules choose first; one of four rules (`outlook.pass`) changes the pass when that saves at
+    least 0.4 points, and says why: the moon, an opponent's moon, the queen, or fewer points.
+  - *Who decides* (100 games): 53 of the first rules 75% of the contested cards, six forecast rules the rest; the first
+    rules' own pass stands in 47% of deals.
+  - *Measured against v5, first places in 100, on deals not used to choose anything (95%):* +6.2 ± 2.3 with copies of
+    Ava v10, Wren v9 and Deep-CFR (3,000 games); +5.1 ± 3.7 with the real Wren v6 and Ava v5 (800); +4.7 ± 2.6 with three
+    HEARTSNET-2 (2,000); +11.9 ± 3.1 with three expert-v2 (1,500). Graybeard (expert-v7) against v5 at the same tables but the
+    HEARTSNET-2 one: -10.4 ± 2.2, -12.6 ± 3.3 and +13.1 ± 3.3.
+  - *Arena program:* `arena/hcost.c` runs the two networks (the same doubles as the Python, `tests/test_costs.py`).
+    14,968,979 bytes, plays in 60 MiB, at most 79% of a fuel allowance, no forfeits in 12 practice games.
+
+- **Chimera v7 ready for the rule variants** (`make_bot("chimera-v7-omnibus")`), in place of `chimera-v5-omnibus`: v7 with
+  `omnibus.rules` where the jack of diamonds scores, and no forecast may pass a card those rules keep back for it (the
+  networks were taught in Standard games). In Standard it plays v7's cards (40 games, 20,540 cards). Against
+  `chimera-v5-omnibus` on fresh deals, at two HEARTSNET-2-OMNIBUS and Expert v2 with the jack's rules: Omnibus +7.2 ± 3.7
+  first places in 100 (800 games; v7 without the rules +4.9 ± 3.5), Omnibus to 50 +5.5 ± 4.3 and Moon -26 +7.0 ± 5.2 (600 each).
+  Ignoring the networks' forecasts in Omnibus, or keeping the rules' own pass, was no better.
+- **v7 at the arena** (Chimera's version 3, entered by Harley 2026-12-23, 05:50 UTC): 2649 ± 120 after 258 games, 2499 ± 86 after
+  643, 2588 ± 64 (4th) after 1,540; v5 ended at 2512 after 4,864.
+
+### 2026-12-22
+
+- **Chimera v5** (`chimera-v5.rules`; version 2 of Chimera at the arena): rules found by reading where the look-ahead
+  disagrees with the rules (`arena/gauge.py`), tried on those positions first (`arena/whatif.py`), most of them about moons
+  that come together in mid-hand. Against v4: +2.2 ± 0.9 first places in 100 with three HEARTSNET-2, +1.1 ± 0.9 at a mixed table.
+- **Chimera v6** (`chimera-v6.rules`, `chimera/foresight.py`; not entered at the arena): the look-ahead forecasts what
+  happens after each card and readable rules decide on that, in place of the overrule. Weaker than v5 (-4.0 ± 1.1 and
+  -2.9 ± 1.0); v7 is built on it.
+- **Three players ready for the arena's rule variants of January 4, 2027** (Harley; `expert-v8`, `network-2-omnibus`,
+  `chimera-v5-omnibus`): games to 50, Moon -26 (the shooter takes 26 off, nobody else gets points) and Omnibus (the jack of diamonds
+  scores -10). In Standard games they play as `expert-v7`, `network-2-belief-5` and `chimera-v5` do.
+  - *The rules of a game* reach a player as `view["variant"]`, only when they differ from Standard (`rules.STANDARD`);
+    `Game(rules="moon-26" | "omnibus", over_score=50)` plays them at our table, `arena.Seat` takes them from INIT, and a
+    game to 50 is told to a player as one to 100 with 50 already on every total, which it is.
+  - *Every look-ahead scores them:* the last-tricks solver, plain play and the pass play-outs (`playout.py` and its twin
+    `hrules.c`), and the network's play-outs (`Search.worth(view, taken, holder)`, `hnet.c` says who took the jack).
+  - *Omnibus rules* (`expert/omnibus.rules`, added by `with_omnibus(rules)`, used only where the jack scores): six, among
+    them two new classes naming cards the other rules may not choose from (`keep.back`, `keep.back.passing`). Alone, on
+    Expert v2's rules: 6.5% to 19% first places. Twelve other ideas gained nothing or lost.
+  - *Omnibus network* (`HEARTSNET-2-OMNIBUS`, 4.6 million games from HEARTSNET-2, run o1): reads the jack in the points
+    taken. In Heartthrob +7.1 ± 5.0 first places in 100 over the correct scoring alone. As Chimera's adviser it lost
+    7.8 ± 5.5, so Chimera keeps HEARTSNET-2.
+  - *Measured in Omnibus* against the same player told nothing (240 games each, at two HeartsNet 2 and Expert v2):
+    Chimera +39.6 ± 7.6, Heartthrob +31.2 ± 7.7, Graybeard +16.2 ± 7.1. Moon -26 and games to 50: no difference beyond
+    the noise (Heartthrob and Chimera, 320 games each, ± 4 to 5).
+- **Self-play in C** (`selfplay/fastplay.c`, `train.py --fast --rules ...`), with the arena programs' own network code;
+  `selfplay/test_fastplay.py` replays its games through `hearts.game`.
+- **Arena programs keep one copy of their network files** (`arena/build.py`): each is read when asked for and let go.
+  With a second playing network Heartthrob's program needed 70 MiB of the arena's 64 to start.
+- **`arena/compare.py --rules --end`**, with the players `blind:KIND`, `jack:KIND` and `taught:FILE:KIND`;
+  `arena/check.py --rules --end`.
+
 ### 2026-12-20
 
 - **Chimera, a neuro-symbolic player: readable rules choose, a look-ahead only vetoes** (Harley; `docs/design/CHIMERA.md`,

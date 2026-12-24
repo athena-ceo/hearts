@@ -37,6 +37,15 @@ def rel(seat):
     return str(seat - 1)
 
 
+# What INIT says after the seed, by the rules of our Game and the score that ends it: Standard's own line until February
+# 2027, and only what differs from it.
+WORDS = {"std-1": "", "moon-26": " moon=self", "omnibus": " jack_of_diamonds=-10"}
+
+
+def init_words(rules, end):
+    return "std-1" + WORDS.get(rules, "") + (f" end={end}" if end != 100 else "")
+
+
 def arena_lines(game, others, answers, seed):
     """The arena's side of the protocol for seat 1, refereed by our Game; the other seats are our players, sent the six
     messages as play_game sends them.  It reads seat 1's answers from `answers`, which run's write appends to."""
@@ -46,7 +55,7 @@ def arena_lines(game, others, answers, seed):
         assert len(answers) == before + 1, "the bot answered more or less than once"
         return answers[-1].split()
 
-    yield f"INIT 0 {seed} std-1"
+    yield f"INIT 0 {seed} {init_words(game.rules, game.over_score)}"
     seats = {2: others[0], 3: others[1], 4: others[2]}
     while not game.finished:
         deal = game.next_deal()
@@ -93,15 +102,15 @@ def bot(kind, seed):
     return make_bot(kind, seed=seed)
 
 
-def play_both(kinds, seed, seat_one=None):
+def play_both(kinds, seed, seat_one=None, rules="1986", end=100):
     """(events at our table, events with seat 1 at the arena, the final scores seat 1 read).  seat_one(lines, answer)
     plays seat 1 from the arena's lines, calling answer with each line it writes, and returns the final scores; by
     default it is hearts.arena.run in this process, with the player of kinds[0]."""
     fixed = deals(seed)
-    home = Game(deals=fixed)
+    home = Game(deals=fixed, rules=rules, over_score=end)
     play_game([bot(k, seed + i) for i, k in enumerate(kinds)], home)
 
-    away = Game(deals=fixed)
+    away = Game(deals=fixed, rules=rules, over_score=end)
     answers = []
     lines = arena_lines(away, [bot(k, seed + i + 1) for i, k in enumerate(kinds[1:])], answers, seed)
     if seat_one is None:

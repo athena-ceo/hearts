@@ -43,6 +43,7 @@ WEIGHTS = ("PlainLowerOut", "PlainHigherOut", "PlainLength", "PlainSureWinner", 
            "PlainGuard", "PlainQueen", "PlainMoonPoints", "PlainMoonHearts")
 NOBODY, SPLIT = 4, 5  # Who has all the points so far, beside the players 0 to 3.
 QUEEN, HEARTS = 49, 0x1FFF << 26
+JACK = 1 << 22  # The jack of diamonds, as a mask: it scores only in Omnibus.
 ALL = (1 << 52) - 1
 SUIT = [0x1FFF << 13 * s for s in range(4)]
 HIGH_SPADES, OVER_QUEEN = 7 << QUEEN, 3 << QUEEN + 1
@@ -111,14 +112,15 @@ def owner_of(taken):
 
 class LastTricks:
     """With all four hands known: what each player takes from here on when every one of them plays to keep their own
-    cost lowest, and among equals the highest card."""
+    cost lowest, and among equals the highest card.  `jack`: what taking the jack of diamonds scores (Omnibus: -10)."""
 
-    def __init__(self, hands):
+    def __init__(self, hands, jack=0):
         self.hands = hands
+        self.jack = jack
         self.known = {}
 
     def tricks(self, left, leader, owner):
-        if not points(left):
+        if not points(left) and not (self.jack and left & JACK):
             return [(-26 if i == owner else 26) if owner < 4 else 0 for i in range(4)]
         key = left, leader, owner
         if key not in self.known:
@@ -131,7 +133,7 @@ class LastTricks:
             if p:
                 owner = winner if owner in (NOBODY, winner) else SPLIT
             cost = self.tricks(left, winner, owner)
-            cost[winner] += p
+            cost[winner] += p + (self.jack if trick & JACK else 0)
             return cost
         player = leader + n & 3
         hand = self.hands[player] & left
@@ -143,10 +145,12 @@ class LastTricks:
         best, before = None, -1
         # Nobody can do better than nothing: once a card costs this player nothing, and no moon of theirs is possible,
         # the later cards can't be strictly better, so they need no search (the same choice, the highest among equals).
-        floor = 0 if owner == SPLIT or owner not in (NOBODY, player) else None
+        # With the jack of diamonds still to be taken, nothing is less than its score.
+        least = self.jack if everything & JACK else 0
+        floor = least if owner == SPLIT or owner not in (NOBODY, player) else None
         # Nor a moon of theirs, when this trick holds points that someone else is winning and none of their cards beats.
         if floor is None and n and winner != player and points(trick) and not legal & SUIT[top // 13] & above(top):
-            floor = 0
+            floor = least
         while legal:
             c = high(legal)
             legal &= ~(1 << c)
@@ -173,10 +177,15 @@ def highest(m):
     return max((high(m & s) for s in SUIT if m & s), key=lambda c: (c % 13, -c))
 
 
-def lead(hand, left, moon, w):
-    """Of each suit's lowest and highest card, the one with the best score."""
+def lead(hand, left, moon, w, jack=0):
+    """Of each suit's lowest and highest card, the one with the best score.  Where the jack of diamonds scores, it is led
+    as soon as no card out beats it, and until then only for want of another diamond."""
     lower_out, higher_out, length, sure_winner, nobody_else, hunt, guard, the_queen, _, moon_hearts = w
     legal = (hand & ~HEARTS or hand) if not HEARTS & ~left else hand
+    if jack and legal & JACK:
+        if not left & ~hand & SUIT[1] & above(22):
+            return 22
+        legal = legal & ~JACK or legal
     best = most = None
     for s in range(4):
         of, others = legal & SUIT[s], left & ~hand & SUIT[s]
@@ -236,17 +245,27 @@ def shoot(hand, left, n, top):
     return lowest(safe or hand)
 
 
-def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming=0):
+def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming=0, jack=0):
     """The card a seat plays by the plain rules; the opponent suspected of shooting, and I when `aiming`, go for the moon
-    while they may."""
+    while they may.  Where the jack of diamonds scores (`jack`), a player takes it when the trick is worth it, the last
+    to play wins its own trick with it, and nobody plays it otherwise unless they must."""
     owner = owner_of(taken)
     if ((suspect and player == suspect) or (aiming and not player)) and owner in (NOBODY, player):
         return shoot(hand, left, n, top)
     moon = owner < 4 and owner != player and taken[owner] >= w[8]
     if not n:
-        return lead(hand, left, moon, w)
+        return lead(hand, left, moon, w, jack)
     queen = 1 << QUEEN
     follow = hand & SUIT[top // 13]
+    if jack and points(trick) + jack < 0:
+        over = follow & above(top) & ~queen
+        if trick & JACK and over:
+            return low(over) if n == 3 else high(over)
+        if n == 3 and over & JACK:
+            return 22
+    if jack and hand & JACK:
+        follow = follow & ~JACK or follow
+        hand = hand & ~JACK or hand
     if follow:
         under, over, rest = follow & below(top), follow & above(top), follow & ~queen
         if top > QUEEN and under & queen:
@@ -265,17 +284,18 @@ def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming
     return high(hand & HEARTS) if hand & HEARTS else highest(hand)
 
 
-def finish(hands, left, trick, n, top, winner, leader, taken, w, suspect=0, aiming=0):
-    """The trick played on from n cards by the plain rules: the cards left and the winner.  `taken` gets its points."""
+def finish(hands, left, trick, n, top, winner, leader, taken, w, suspect=0, aiming=0, jack=0):
+    """The trick played on from n cards by the plain rules: the cards left, the winner, and whether the jack of diamonds
+    was in it.  `taken` gets its points."""
     for n in range(n, 4):
         player = leader + n & 3
-        c = plain(hands[player] & left, player, left, trick, n, top, winner, taken, w, suspect, aiming)
+        c = plain(hands[player] & left, player, left, trick, n, top, winner, taken, w, suspect, aiming, jack)
         left &= ~(1 << c)
         trick |= 1 << c
         if not n or (c // 13 == top // 13 and c > top):
             top, winner = c, player
     taken[winner] += points(trick)
-    return left, winner
+    return left, winner, trick & JACK
 
 
 # ---- deals of the unseen cards
@@ -336,28 +356,33 @@ def swaps(odds, unseen, times, hands, rng):
             hands[q] ^= 1 << a | 1 << b
 
 
-def outcome(scores, got):
+def outcome(scores, got, moon_self=0):
     """What a deal ending with these costs (a moon: 0 for the shooter, 26 for the others) takes from my chance of
-    finishing first, in thousandths, from these scores before it."""
-    t = [s + g for s, g in zip(scores, got)]
+    finishing first, in thousandths, from these scores before it.  With `moon_self` (Moon -26) a deal that ended with a
+    moon leaves everyone 26 lower: -26 for the shooter, nothing for the others."""
+    less = 26 if moon_self and sum(got) > 40 else 0  # no moon: the 26 points at most; a moon: 78, or 68 with the jack
+    t = [s + g - less for s, g in zip(scores, got)]
     low = min(t)
     if max(t) >= 100 and t.count(low) == 1:
         return 0 if t[0] == low else 1000
     d = t[0] - min(t[1:])
     i = 0 if d < -100 else min(40, (d + 102) // 5)
-    return 1000 - SHEET[i][min(25, max(t) // 5)]
+    return 1000 - SHEET[i][min(25, max(0, *t) // 5)]
 
 
 def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores=None, suspect=0,
-          chance=1000, aiming=0):
+          chance=1000, aiming=0, variant=None):
     """For each of `cards`, what it costs me to the end of the deal, summed over the deals; None if no deal fits.
     `odds` is 3 x 52 numbers, 0 where an opponent cannot hold a card; `pinned` the cards surely theirs, which have no
     odds, and `need` how many others each holds.  With the four `scores`, the cost is the outcome by the score sheet.
     `suspect`, 1 to 3, is the opponent the rules suspect of shooting, who goes for the moon in `chance` thousandths of
-    the play-outs, spread evenly over them.  With `aiming`, I go for the moon in them myself."""
+    the play-outs, spread evenly over them.  With `aiming`, I go for the moon in them myself.
+    `variant`, in the arena's variants: (1 under Moon -26, what the jack of diamonds scores, the player who has taken it
+    or -1)."""
+    moon_self, jack, holder = variant or (0, 0, -1)
     if _hrules:
         return _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores,
-                             suspect, chance, aiming)
+                             suspect, chance, aiming, moon_self, jack, holder)
     unseen = [c for c in range(52) if any(odds[52 * o + c] > 0 for o in range(3))]
     rng = Random(seed)
     hands = next(filter(None, (first_deal(odds, need, unseen, rng) for _ in range(20))), None)
@@ -374,28 +399,35 @@ def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, s
         swaps(odds, unseen, (3 if d else 12) * len(unseen), hands, rng)
         shooting = suspect if suspect and (d + 1) * chance // 1000 > d * chance // 1000 else 0
         four = [mine] + [h | p for h, p in zip(hands, pinned)]
-        last = LastTricks(four)
+        last = LastTricks(four, jack)
         for i, c in enumerate(cards):
             takes = not laid or (c // 13 == top // 13 and c > top)
             so_far = list(taken)
             left = (four[0] | four[1] | four[2] | four[3]) & ~(1 << c)
-            left, ahead = finish(four, left, trick | 1 << c, laid + 1, c if takes else top, 0 if takes else winner,
-                                 leader, so_far, w, shooting, aiming)
-            while points(left) and left.bit_count() // 4 > exact:
-                left, ahead = finish(four, left, 0, 0, 0, 0, ahead, so_far, w, shooting, aiming)
-            rest = last.tricks(left, ahead, owner_of(so_far))
+            left, ahead, jacked = finish(four, left, trick | 1 << c, laid + 1, c if takes else top,
+                                         0 if takes else winner, leader, so_far, w, shooting, aiming, jack)
+            has_it = ahead if jacked else holder
+            while (points(left) or (jack and left & JACK)) and left.bit_count() // 4 > exact:
+                left, ahead, jacked = finish(four, left, 0, 0, 0, 0, ahead, so_far, w, shooting, aiming, jack)
+                has_it = ahead if jacked else has_it
+            got = [a + b for a, b in zip(so_far, last.tricks(left, ahead, owner_of(so_far)))]
+            if jack and has_it >= 0:
+                got[has_it] += jack
             if scores:
-                total[i] += outcome(scores, [a + b for a, b in zip(so_far, rest)])
+                total[i] += outcome(scores, got, moon_self)
             else:
-                total[i] += so_far[0] + rest[0] - taken[0]
+                total[i] += got[0] - taken[0]
     return total
 
 
 # ---- the pass
 
-def plain_pass(hand):
-    """What an opponent passes: spades from the queen up unless it has five, high hearts, short minors, high cards."""
+def plain_pass(hand, jack=0):
+    """What an opponent passes: spades from the queen up unless it has five, high hearts, short minors, high cards; never
+    the jack of diamonds where it scores."""
     given = []
+    if jack:
+        hand &= ~JACK
 
     def give(c):
         nonlocal hand
@@ -416,14 +448,17 @@ def plain_pass(hand):
     return sum(1 << c for c in given)
 
 
-def play_hand(hands, w, scores=None):
+def play_hand(hands, w, scores=None, variant=None):
     """What a whole deal costs player 0 when every seat plays it by the plain rules."""
     left, taken, trick, top, winner = ALL, [0] * 4, 0, 0, 0
+    moon_self, jack, holder = variant or (0, 0, -1)
     leader = next(i for i in range(4) if hands[i] & 1)
     for n in range(4):  # The first trick: the two of clubs, high clubs, no points.
         player = leader + n & 3
         hand = hands[player]
         clubs, safe = hand & SUIT[0], hand & ~HEARTS & ~(1 << QUEEN)
+        if jack:
+            safe = safe & ~JACK or safe
         c = 0 if not n else high(clubs) if clubs else high(safe & OVER_QUEEN) if safe & OVER_QUEEN \
             else highest(safe or hand)
         left &= ~(1 << c)
@@ -431,19 +466,24 @@ def play_hand(hands, w, scores=None):
         if not n or 13 > c > top:
             top, winner = c, player
     taken[winner] += points(trick)
-    while points(left):
-        left, winner = finish(hands, left, 0, 0, 0, 0, winner, taken, w)
+    if trick & JACK:
+        holder = winner
+    while points(left) or (jack and left & JACK):
+        left, winner, jacked = finish(hands, left, 0, 0, 0, 0, winner, taken, w, jack=jack)
+        if jacked:
+            holder = winner
     owner = owner_of(taken)
-    if scores:
-        return outcome(scores, taken if owner >= 4 else [0 if q == owner else 26 for q in range(4)])
-    return taken[0] if owner >= 4 else 26 if owner else 0
+    got = taken if owner >= 4 else [0 if q == owner else 26 for q in range(4)]
+    if jack:
+        got[holder] += jack
+    return outcome(scores, got, moon_self) if scores else got[0]
 
 
-def best_pass(mine, places, tries, keep, seed, w, scores=None):
+def best_pass(mine, places, tries, keep, seed, w, scores=None, variant=None):
     """The three cards to pass, as a mask, to the seat that many places to my left.  Every pass is tried in tries[0]
     deals, the best keep[0] of them in tries[1] more, and so on."""
     if _hrules:
-        return _hrules.best_pass(mine, places, tries, keep, seed, w, scores)
+        return _hrules.best_pass(mine, places, tries, keep, seed, w, scores, *(variant or (0, 0, -1))[:2])
     passes = [sum(1 << c for c in three) for three in combinations(cards_in(mine), 3)]
     total = dict.fromkeys(passes, 0)
     others, rng = cards_in(ALL & ~mine), Random(seed)
@@ -451,10 +491,11 @@ def best_pass(mine, places, tries, keep, seed, w, scores=None):
         for _ in range(more):
             rng.shuffle(others)
             hands = [mine] + [sum(1 << c for c in others[13 * i:13 * i + 13]) for i in range(3)]
-            out = [0] + [plain_pass(h) for h in hands[1:]]
+            out = [0] + [plain_pass(h, variant[1] if variant else 0) for h in hands[1:]]
             for given in passes:
                 out[0] = given
-                total[given] += play_hand([hands[i] & ~out[i] | out[i - places & 3] for i in range(4)], w, scores)
+                total[given] += play_hand([hands[i] & ~out[i] | out[i - places & 3] for i in range(4)], w, scores,
+                                          variant)
         passes = sorted(passes, key=total.get)[:kept]
     return passes[0]
 
@@ -489,9 +530,10 @@ def cards_by_cost(me, table):
                 (me.current_trick.leader - me.seat) % 4, [points_[w] for w in ("My", "Left", "Across", "Right")],
                 [INDEX[c] for c in cards], count, exact, seed, _whole(parameters, *WEIGHTS),
                 _scores(me.scores, parameters), *_suspect(me, parameters))
-        total = costs(*args)
+        variant = _variant(me)
+        total = costs(*args, 0, variant)
         if plan and total:  # each card at the better of my two plans: keep my points down, or go for the moon
-            aimed = costs(*args, 1)
+            aimed = costs(*args, 1, variant)
             total = [min(a, b) for a, b in zip(total, aimed)] if aimed else total
         return total
 
@@ -514,11 +556,12 @@ def cards_by_cost(me, table):
 def _equivalents(me, table):
     """{legal card: the lowest legal card it plays the same as}: cards of one suit with nothing between them but my own
     cards and cards gone in earlier tricks, so that no card still out or on the table falls between them.  The queen of
-    spades, which carries points, plays the same as no other card."""
+    spades, which carries points, plays the same as no other card; nor does the jack of diamonds where it scores."""
+    alone = {"SQ", "DJ"} if me.variant and me.variant["jack"] else {"SQ"}
     out = ({c for c in DECK if c not in me.hand.cards()} - me.history.played) | set(table)
     same, legals = {}, sorted(me.legals, key=lambda c: INDEX[c])
     for card in legals:
-        lower = [c for c in legals if c[0] == card[0] and INDEX[c] < INDEX[card] and "SQ" not in (c, card)]
+        lower = [c for c in legals if c[0] == card[0] and INDEX[c] < INDEX[card] and not alone & {c, card}]
         for c in lower:
             if not any(c[0] == x[0] and INDEX[c] < INDEX[x] < INDEX[card] for x in out):
                 same[card] = same[c]
@@ -543,6 +586,14 @@ def _suspect(me, parameters):
     return 0, 1000
 
 
+def _variant(me):
+    """The arena's variant this game is played under, as costs takes it, or None for Standard."""
+    if not me.variant:
+        return None
+    taken = me.jack_taker is not None
+    return int(me.variant["moon"] == "1986"), me.variant["jack"], (me.jack_taker - me.seat) % 4 if taken else -1
+
+
 def _scores(by_place, parameters):
     """The four scores before the deal, me first, if the rules aim for first place by the score sheet; else None."""
     if not int(parameters.get("ScoreSheet", 0)):
@@ -550,11 +601,13 @@ def _scores(by_place, parameters):
     return [int(by_place[w]) for w in ("My", "Left", "Across", "Right")]
 
 
-def pass_by_cost(hand, direction, parameters, scores=None):
-    """The three cards to pass from this hand.  `scores`: the game score before the deal, by location."""
+def pass_by_cost(hand, direction, parameters, scores=None, variant=None):
+    """The three cards to pass from this hand.  `scores`: the game score before the deal, by location; `variant`: the
+    view's."""
     mine = mask(hand)
     chosen = best_pass(mine, PASS_OFFSET[direction],
                        _whole(parameters, "PassFirstDeals", "PassSecondDeals", "PassLastDeals"),
                        _whole(parameters, "PassFirstKept", "PassSecondKept") + [1], mine * 31 + 7 & MASK64,
-                       _whole(parameters, *WEIGHTS), scores and _scores(scores, parameters))
+                       _whole(parameters, *WEIGHTS), scores and _scores(scores, parameters),
+                       variant and (int(variant["moon"] == "1986"), variant["jack"], -1))
     return [DECK[c] for c in cards_in(chosen)]

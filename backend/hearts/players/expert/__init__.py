@@ -3,6 +3,6 @@
 phrases they can use are in vocabulary.py.  Expert v2 is the same player with expert-v2.rules, and Expert v3
 adds expert-v3.rules to those: beliefs about the opponents' cards and a look ahead (playout.py)."""
 from .player import Expert
-from .rulebase import RULES_1986, RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, variant
+from .rulebase import RULES_1986, RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, variant, with_omnibus
 
-__all__ = ["Expert", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "variant"]
+__all__ = ["Expert", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "variant", "with_omnibus"]

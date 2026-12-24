@@ -34,9 +34,9 @@ from hearts.players import make_bot  # noqa: E402
 # Our bots at the arena, by name, and the player each one is (renamed on 2026-12-02: Narcissus is HeartsNet's program,
 # Graybeard Expert2026's).  A game is searched by the bot's permanent id, which a rename doesn't change (2026-12-11).
 KINDS = {"Expert1986": "expert", "HeartsNet": "network", "Expert2026": "expert-v2", "Narcissus": "network",
-         "Graybeard": "expert-v2", "Heartthrob": "network-2"}
+         "Graybeard": "expert-v2", "Heartthrob": "network-2", "Chimera": "chimera-v4"}
 IDS = {"Expert1986": 450, "HeartsNet": 451, "Conservative1986": 452, "Expert2026": 483, "Heartthrob": 549,
-       "Narcissus": 550, "Graybeard": 551}
+       "Narcissus": 550, "Graybeard": 551, "Chimera": 693}
 QUEEN = "SQ"
 
 

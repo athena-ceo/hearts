@@ -16,7 +16,8 @@ class Stub:
 
 
 def test_every_version_loads_and_v4_keeps_a_one_point_margin():
-    for kind in ("chimera-v0", "chimera-v1", "chimera-v2", "chimera-v3", "chimera-v4"):
+    for kind in ("chimera-v0", "chimera-v1", "chimera-v2", "chimera-v3", "chimera-v4", "chimera-v5", "chimera-v6",
+                 "chimera-v7"):
         assert make_bot(kind).rules.rules
     assert RULES_CHIMERA_V4.parameters["OverruleMargin"] == 1.0
 

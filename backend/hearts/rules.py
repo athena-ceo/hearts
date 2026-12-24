@@ -27,19 +27,35 @@ def trick_winner(leader, cards):
 
 
 MOON_RULES = ("1986", "adds")
+JACK = "DJ"
+
+# What the arena's variants change in the scoring (its guide, "Rules", 2026-12-21), as a player reads it in its view's
+# "variant": the moon rule of deal_scores, and what taking the jack of diamonds scores (Omnibus: -10).  A view without
+# one is scored as Standard.
+STANDARD = {"moon": "adds", "jack": 0}
 
 
-def deal_scores(taken, moon="1986"):
+def deal_scores(taken, moon="1986", jack=0, holder=None):
     """A deal's scores from the points each seat took.  Shooting the moon (all 26): by the 1986 rule, Deal.SetScore,
     the shooter scores -26 and the others keep what they took (nothing); by "adds", the rule of most tables and of the
-    Hearts Bot Arena, the shooter scores 0 and each of the others 26 (Harley, 2026-11-28: a scoring variant)."""
+    Hearts Bot Arena, the shooter scores 0 and each of the others 26 (Harley, 2026-11-28: a scoring variant).  `jack` is added to the
+    score of `holder`, the seat that took the jack of diamonds; it is no part of a moon."""
     if moon not in MOON_RULES:
         raise ValueError(f"unknown moon rule {moon!r}")
     if 26 not in taken:
-        return list(taken)
-    if moon == "1986":
-        return [-26 if t == 26 else t for t in taken]
-    return [0 if t == 26 else 26 for t in taken]
+        scores = list(taken)
+    elif moon == "1986":
+        scores = [-26 if t == 26 else t for t in taken]
+    else:
+        scores = [0 if t == 26 else 26 for t in taken]
+    if jack and holder:
+        scores[holder - 1] += jack
+    return scores
+
+
+def jack_holder(history):
+    """The seat that took the jack of diamonds in these finished tricks, or None."""
+    return next((t["winner"] for t in history if JACK in t["cards"]), None)
 
 
 def pass_target(seat, direction):

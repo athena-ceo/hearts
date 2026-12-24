@@ -9,21 +9,37 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 
 ---
 
+## In progress (2026-12-22): the arena's rule variants (January 4, 2027)
+
+- **What changes there:** from January 4 games are also played to 50, with Moon -26, and as Omnibus (J♦ -10); INIT names
+  the rules by `key=value`. From **February 1** INIT no longer says `std-1`, and programs built before 2026-12-22 (but for
+  Chimera v5 and later) stop with an error on it: Heartthrob and Graybeard must be replaced by then. A bot needs every
+  variant to be in the arena's global ranking.
+- **Built, not uploaded:** `network-2-omnibus` (Heartthrob), `expert-v8` (Graybeard), `chimera-v7-omnibus` (Chimera), in
+  `arena/out/`. What they do and what was measured: CHANGELOG, 2026-12-22. Harley uploads them.
+- **Memory is the tight limit:** Heartthrob's program needs about 62 of the arena's 64 MiB to start. Read the belief
+  network first, and check a new program on the arena's runner (`arena/practice.py`), not only with `arena/check.py`,
+  which sets no limit.
+- **Not done:** the arena's runner we have plays Standard only; a newer kit may take the variants. The chance of finishing
+  first and the score sheet are still those fitted on Standard games.
+
 ## In progress (2026-12-20): Chimera, to replace Narcissus at the arena
 
 - **What** (Harley, 2026-12-19): a new architecture balancing explainability and strength — readable rules make every
   decision, networks only predict and assess, and a look-ahead (the "referee") vetoes a rule's card only past a margin.
   Success is two numbers: the share of cards chosen by rules a person can use at the table, and the strength given up.
   "Asking the network for its favourite card" is ruled out. Design and decisions: `docs/design/CHIMERA.md`.
-- **State:** `chimera-v4` is the best (CHANGELOG 2026-12-20): rules choose about 82% of contested cards; level with
-  Narcissus's program at a mixed table; built as `arena/out/chimera-v4.wasm` (not yet checked card for card or practised
-  on the arena's runner when this was written). Harley will replace Narcissus with it and needs a plain-text explanation
-  for the Discord when it ships.
+- **State (2026-12-23):** `chimera-v7` is the best and the first readable one stronger than v5 (CHANGELOG 2026-12-23).
+  Its program, `arena/out/chimera-v7.wasm`, is checked card for card and practised on the arena's runner. It is live there since 2026-12-23 (version 3). **Bar for a new upload** (Harley, 2026-12-22): stronger than the current
+  Chimera in real games, explainable, ideally better than Graybeard.
+- **Judge changes at an arena-like table**, with copies of the arena's bots: the house tables flattered Chimera. The
+  harness and the scripts that made v7's two networks are in `out/pilot/chimera-v7-training/` (local; they need the
+  Heartthrob work's `hnet.c`, which draws cards by chance).
 - **Tools (local, `out/pilot/`):** `passgap*.py` (pass gap analysis: every single-card exchange rated by `passref.rate`),
   `passvar2.py`/`passvar5.py` (pass rule variants), `qs4.py` (targeted hands). Play: a scratch harness compared
   variants rules-only at a table of three expert-v2 (a table of HN2 hides rule differences) and with the referee on.
-- **Next:** more rules from the overrule log with new facts (leads are the largest remainder and show no pattern in
-  today's facts, the hands adviser's included); more of the pass gap (0.5 points a deal to the network's pass).
+- **Next:** Heartthrob v6 is still about 17 first places in 100 above v5 at the arena-like table, mostly through fewer
+  points and queens in ordinary deals. `chimera-v7-omnibus` replaces v7 at the arena before January 4.
 
 ## In progress (2026-11-29): our players at the Hearts Bot Arena — entered (Heartthrob, Narcissus, Graybeard)
 

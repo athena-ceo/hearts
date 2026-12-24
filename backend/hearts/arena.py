@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
-"""Our players at the Hearts Bot Arena (hearts-arena.snowfrog.dev): its line protocol, rules std-1, turned into the six
+"""Our players at the Hearts Bot Arena (hearts-arena.snowfrog.dev): its line protocol, turned into the six
 messages of the 1986 protocol, in the order play_game sends them, so that a player chooses there as it does here.
 
 The arena numbers seats from where we sit: 0 is us, 1 our left (next to play), 2 across, 3 our right.  Ours are 1-4
@@ -12,9 +12,12 @@ import sys
 
 from .cards import points
 from .game import seat_view
-from .rules import legal_cards
+from .rules import STANDARD, legal_cards
 
-RULES = "std-1"
+# The rules INIT can name as key=value words, each with the values we know, Standard's first (the arena's guide, "Rules
+# on INIT", 2026-12-21).  A key left out has its Standard value.
+RULES = {"pass": ("left_right_across_hold", "none", "left_right_across"), "jack_of_diamonds": ("0", "-10"),
+         "moon": ("others", "self"), "end": ("100", "50")}
 DIRECTIONS = {"left": "Left", "right": "Right", "across": "Across", "hold": None}
 
 
@@ -34,13 +37,36 @@ class ProtocolError(ValueError):
     pass
 
 
+def read_rules(words, log=None):
+    """The rules of a game from INIT's words after the seed.  A word without "=" (std-1) is ignored; a key or a value we
+    don't know is logged and the game played on, as the arena asks."""
+    log = log or (lambda text: print(text, file=sys.stderr, flush=True))
+    rules = {key: values[0] for key, values in RULES.items()}
+    for word in words:
+        key, equals, value = word.partition("=")
+        if not equals:
+            continue
+        if value in RULES.get(key, ()):
+            rules[key] = value
+        else:
+            log(f"INIT: unknown rule {word}, played as Standard")
+    return rules
+
+
 class Seat:
     """What our seat knows of the game, kept from the arena's lines, and the player it speaks for."""
 
-    def __init__(self, player):
+    def __init__(self, player, rules=None):
+        """`rules`: as read_rules gives them; without, Standard."""
         self.player = player
         self.totals = [0, 0, 0, 0]
         self.number = 0
+        rules = rules or read_rules([])
+        variant = {"moon": "1986" if rules["moon"] == "self" else "adds", "jack": int(rules["jack_of_diamonds"])}
+        self.variant = variant if variant != STANDARD else None
+        # Our players know one game, to 100: a game to 50 is the same game with 50 already on every total (as
+        # hearts.game.Game tells it).
+        self.ahead = 100 - int(rules["end"])
 
     # ---- a hand
 
@@ -61,8 +87,9 @@ class Seat:
         """The position, as Deal.view gives it.  to_play is 1 when it is our turn, else None: we don't follow whose
         turn it is between our cards, and no player reads it there."""
         legal = legal_cards(self.hand, self.cards, self.broken, not self.history) if to_play else []
-        return seat_view(1, self.number, self.direction, self.totals, self.phase, self.hand, self.passed,
-                         self.received, self.history, self.leader, self.cards, self.broken, self.taken, to_play, legal)
+        totals = [t + self.ahead for t in self.totals]
+        return seat_view(1, self.number, self.direction, totals, self.phase, self.hand, self.passed, self.received,
+                         self.history, self.leader, self.cards, self.broken, self.taken, to_play, legal, self.variant)
 
     def pass_cards(self):
         cards = self.player.pass_out(self.view())
@@ -108,7 +135,7 @@ class Seat:
         self.player.trick(trick)
 
     def end_hand(self, scores):
-        """Results, with the running totals: the arena's, which score a moon as std-1 does."""
+        """Results, with the running totals: the arena's own, whatever the rules."""
         self.totals = [a + b for a, b in zip(self.totals, scores)]
         self.phase = "done"
         self.player.results(list(self.totals))
@@ -133,9 +160,7 @@ def run(make_player, lines=None, write=None):
             continue
         tag, args = words[0], words[1:]
         if tag == "INIT":
-            if args[2] != RULES:
-                raise ProtocolError(f"unknown rules {args[2]}: this bot plays {RULES}")
-            seat = Seat(make_player(int(args[1])))
+            seat = Seat(make_player(int(args[1])), read_rules(args[2:]))
         elif tag == "HAND":
             seat.start_hand(int(args[0]), DIRECTIONS[args[1]])
         elif tag == "CARDS":

@@ -13,6 +13,7 @@ import sys
 from array import array
 
 from hearts import DECK
+from hearts.rules import STANDARD
 
 from .base import Player, Thought
 from .network_features import SCALED, WIDTHS, encode
@@ -23,6 +24,7 @@ try:
 except ImportError:
     _hnet = None
 
+OMNIBUS = "-OMNIBUS"  # ends the name of a network file trained in the arena's Omnibus
 HIDDEN = 256          # HeartsNet's, and every network's until 2026-12-06
 WIDER = (384, 512)    # the other hidden sizes a network file may have (arena/hnet.c holds up to 512)
 
@@ -59,26 +61,32 @@ def weights_file(name="HEARTSNET"):
 class Weights:
     def __init__(self, path=None, name="HEARTSNET"):
         """From a file at path, or else from the package's network file of this name."""
-        raw = open(path, "rb").read() if path else weights_file(name)
-        values = array("f")
-        values.frombytes(raw)
-        if sys.byteorder == "little":
-            values.byteswap()
+        self._file = path, name
+        values = self._read()
         self.inputs, self.hidden = shape_of(len(values))
+        self.reads_jack = str(path or name).endswith(OMNIBUS)  # what the jack of diamonds scores, where it scores
         scale = [SCALED.get(i, 1.0) for i in range(self.inputs)]
         self.native = _hnet.load(values, self.inputs, scale, self.hidden) if _hnet else None
         # The weights as Python lists only when they are read (where hnet.c is not built in, and the tests): in an arena
         # program, which has the C copy, they would cost tens of megabytes of its 64 MiB (2026-12-14: two networks and
-        # the belief network ran it out of memory at start-up).
-        self._values = values
+        # the belief network ran it out of memory at start-up).  Nor does it keep the file's floats beside the C copy.
+        self._values = None if self.native else values
         self._layers = None
         self._columns = None
+
+    def _read(self):
+        path, name = self._file
+        values = array("f")
+        values.frombytes(open(path, "rb").read() if path else weights_file(name))
+        if sys.byteorder == "little":
+            values.byteswap()
+        return values
 
     @property
     def layers(self):
         """Each layer's (weights by rows, biases), as Python floats."""
         if self._layers is None:
-            values = self._values.tolist()
+            values = (self._values or self._read()).tolist()
             layers, at = [], 0
             for rows, columns in shapes(self.inputs, self.hidden):
                 weights = [values[at + r * columns:at + (r + 1) * columns] for r in range(rows)]
@@ -137,8 +145,12 @@ class Weights:
             out.append(_f32(total + b3[card]))
         return out
 
+    def jack_in(self, request):
+        """What the jack of diamonds scores in this game, as this network reads it: 0 unless it was trained to."""
+        return (request.get("variant") or STANDARD)["jack"] if self.reads_jack else 0
+
     def shares(self, request, selected=()):
-        x, legal = encode(request, selected, inputs=self.inputs)
+        x, legal = encode(request, selected, inputs=self.inputs, jack=self.jack_in(request))
         scores = self.scores(x, legal)
         top = max(scores)
         weights = [math.exp(s - top) for s in scores]
@@ -165,11 +177,18 @@ class Network(Player):
     kind = "network"
     label = "Neural network"
 
-    def __init__(self, name=None, weights=None):
+    def __init__(self, name=None, weights=None, omnibus=None):
+        """`omnibus`: the network that plays instead where the jack of diamonds scores."""
         super().__init__(name)
-        self.weights = weights or shared_weights()
+        self.standard = self.weights = weights or shared_weights()
+        self.omnibus = omnibus or self.standard
+
+    def choose_weights(self, view):
+        """The network for this game's rules."""
+        self.weights = self.omnibus if (view.get("variant") or STANDARD)["jack"] else self.standard
 
     def pass_out(self, view):
+        self.choose_weights(view)
         if not view["direction"]:
             return []
         selected = []
@@ -180,6 +199,7 @@ class Network(Player):
         return selected
 
     def play(self, view):
+        self.choose_weights(view)
         shares = self.weights.shares(view)
         card = max(shares, key=shares.get)
         self.thought = Thought(text="Its preference among the cards. It gives no reasons.",

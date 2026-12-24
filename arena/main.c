@@ -10,6 +10,7 @@
 extern const struct _frozen arena_frozen[];
 extern PyObject *PyInit__hnet(void); /* hnet.c: the network's arithmetic, for players/network.py */
 extern PyObject *PyInit__hrules(void); /* hrules.c: Expert v3's play-outs, for players/expert/playout.py */
+extern PyObject *PyInit__hcost(void); /* hcost.c: Chimera's forecasts, for players/chimera/costs.py */
 
 static int fail(PyStatus status) {
     if (PyStatus_IsExit(status)) return status.exitcode;
@@ -21,6 +22,7 @@ int main(int argc, char **argv) {
     PyImport_FrozenModules = arena_frozen;
     if (PyImport_AppendInittab("_hnet", PyInit__hnet) < 0) return 1;
     if (PyImport_AppendInittab("_hrules", PyInit__hrules) < 0) return 1;
+    if (PyImport_AppendInittab("_hcost", PyInit__hcost) < 0) return 1;
 
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);

@@ -1,0 +1,51 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Omnibus, the arena's variant from January 4, 2027: whoever takes the jack of diamonds scores -10.  These rules are
+# added to a player's own in games of Omnibus only (Expert's `omnibus`).  Two classes say which cards the other rules may
+# not choose from while there is another: the jack is not a card to be rid of.
+
+class keep.back: the cards my playing rules leave alone while I have another
+class keep.back.passing: the cards my passing rules leave alone
+
+rule omni.keep.jack in keep.back, keep.back.passing weight 100
+  reason "The jack of diamonds is worth ten points: I keep it until it wins a trick."
+  then keep back the jack of diamonds
+
+rule omni.take.jack in follow.play, eclipse.follow weight 120
+  reason "The jack of diamonds is on the table and I can win it."
+  when
+    the jack of diamonds is in the trick's cards
+    the trick's points are below 10
+    let the over be my legal cards in the lead suit higher than the trick's highest card except the queen
+    the trick has 1 cards or the trick has 2 cards
+  then play the highest of the over
+
+rule omni.take.jack.last in follow.play, eclipse.follow weight 121
+  reason "Playing last, the jack of diamonds is on the table: winning it as cheaply as I can."
+  when
+    the jack of diamonds is in the trick's cards
+    the trick's points are below 10
+    the trick has 3 cards
+    let the over be my legal cards in the lead suit higher than the trick's highest card except the queen
+  then play the lowest of the over
+
+rule omni.win.with.jack in follow.play, eclipse.follow weight 122
+  reason "Playing last, my jack of diamonds wins this trick."
+  when
+    the trick has 3 cards
+    the lead suit is diamonds
+    the trick's points are below 10
+    the jack of diamonds is in my hand
+    the jack of diamonds is higher than the trick's highest card
+  then play the jack of diamonds
+
+rule omni.lead.jack in lead.play, eclipse.lead weight 120
+  reason "No diamond still out beats my jack: it wins its own trick."
+  when
+    let the diamonds be my legal cards in diamonds
+    the jack of diamonds is in the winners among the diamonds
+  then play the jack of diamonds
+
+rule omni.keep.high.diamonds in keep.back.passing weight 90
+  reason "A diamond above the jack can win it."
+  then keep back my hand in diamonds higher than the jack of diamonds

@@ -241,7 +241,7 @@ def past_plays(view):
                 request = {"seat": (leader - 1 + i) % 4 + 1, "decision": "play", "direction": direction, "hand": [],
                            "scores": view.get("scores"), "legal": [], "trick": {"leader": leader, "cards": cards[:i]},
                            "hearts_broken": broken, "first_trick": not before.tricks, "passed": [],
-                           "received": view["passed"] if o == receiver else []}
+                           "received": view["passed"] if o == receiver else [], "variant": view.get("variant")}
                 out.append([o, request, before, card])
             broken = broken or card[0] == "H"
         if done:
@@ -257,7 +257,7 @@ def readings(weights, request, public, card, hands):
     """For each hand (a mask) the opponent may have held at this past request, how well the card it played fits: the
     square root of the share the playing network gives it, softened (TEMPERATURE, MISTAKE).  The square root because
     the belief network has already read the same cards."""
-    x, _ = encode(request, public=public, inputs=weights.inputs)
+    x, _ = encode(request, public=public, inputs=weights.inputs, jack=weights.jack_in(request))
     trick = request["trick"]["cards"]
     if weights.native is not None:
         suit = SUITS.index(trick[0][0]) if trick else -1
@@ -288,8 +288,8 @@ class BeliefSearch(Search):
 
     def __init__(self, name=None, weights=None, belief=None, guesses=100, read_from=5, reader=None, **options):
         super().__init__(name, weights, **options)
-        self.reader = reader or self.weights  # the network that reads the cards played; by default the one that plays
-        if self.reader.inputs > DEDUCED:
+        self.reader = reader  # the network that reads the cards played, if not the one that plays
+        if (reader or self.weights).inputs > DEDUCED:
             raise ValueError("reading the cards played needs a network without the deductions' inputs")
         self.belief = belief or shared_belief()
         self.guesses = guesses      # how many deals are guessed and weighed, when the cards played are read
@@ -311,7 +311,7 @@ class BeliefSearch(Search):
             places = {}
             for hands in dealt:
                 places.setdefault(hands[o] | since, len(places))
-            fits = readings(self.reader, request, public, card, list(places))
+            fits = readings(self.reader or self.weights, request, public, card, list(places))
             read += len(places)
             weight = [w * fits[places[hands[o] | since]] for w, hands in zip(weight, dealt)]
         dealt = rng.choices(dealt, weight, k=self.most_deals(view))

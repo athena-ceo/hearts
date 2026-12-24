@@ -15,7 +15,7 @@ import pkgutil
 import random
 
 from hearts.cards import DECK, INDEX, PASS_OFFSET, RANK_OF, points
-from hearts.rules import deal_scores, legal_cards, trick_winner
+from hearts.rules import JACK, STANDARD, deal_scores, legal_cards, trick_winner
 
 from .base import Thought
 from .inference import from_view
@@ -59,13 +59,23 @@ def first_place_value(totals, seat, chance):
     return chance(totals, seat)
 
 
+def after_deal(view, taken, holder):
+    """The totals after this deal, from the points each seat took and the seat that took the jack of diamonds."""
+    variant = view.get("variant") or STANDARD
+    return [a + b for a, b in zip(view.get("scores") or [0, 0, 0, 0],
+                                  deal_scores(taken, variant["moon"], variant["jack"], holder))]
+
+
 def distinct(cards, view):
     """The cards, without those that can't play differently from one before them: of the same suit and worth the same
-    points, with every card ranked between them in this hand or already played."""
+    points, with every card ranked between them in this hand or already played.  Where the jack of diamonds scores, it
+    is like no other card."""
+    jack = (view.get("variant") or STANDARD)["jack"]
     gone = set(view["hand"]) | set(view["trick"]["cards"]) | {c for t in view.get("history") or [] for c in t["cards"]}
     kept = []
     for card in cards:
         if not any(k[0] == card[0] and points(k) == points(card) and all(c in gone for c in between(k, card))
+                   and not (jack and JACK in (k, card))
                    for k in kept):
             kept.append(card)
     return kept
@@ -80,10 +90,10 @@ class Search(Network):
     kind = "network-search"
     label = "Neural network, looking ahead"
 
-    def __init__(self, name=None, weights=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
+    def __init__(self, name=None, weights=None, omnibus=None, deals=48, margin=0.05, chance=None, top=4, tricks=(2, 10),
                  leads=False, per_move=1750, per_deal=9000, narrow=8, every_deal=False,
                  late=None, late_deals=None, keep_first=True):
-        super().__init__(name, weights)
+        super().__init__(name, weights, omnibus)
         self.keep_first = keep_first  # narrowing keeps the first candidate (the network's card) and the best other
         self.deals = deals        # at most this many deals of the hidden cards
         self.margin = margin      # how much better another card must be to replace the network's
@@ -104,6 +114,7 @@ class Search(Network):
         self.chance = chance or WinChance()
 
     def play(self, view):
+        self.choose_weights(view)
         shares = self.weights.shares(view)
         mine = max(shares, key=shares.get)
         plain = Thought(text="Its preference among the cards. It gives no reasons.",
@@ -142,6 +153,7 @@ class Search(Network):
     def evaluate(self, view, candidates):
         """({card: the average chance of finishing first after this deal}, how many deals), over the same deals for
         every card still compared at the end; None if the allowance left can't pay for one deal."""
+        self.choose_weights(view)
         seat = view["seat"]
         which = (view.get("deal"), tuple(view.get("scores") or ()))
         if self.spent[0] != which:
@@ -208,7 +220,8 @@ class Search(Network):
                              "hearts_broken": broken, "first_trick": not public.tricks,
                              "passed": view.get("passed") if to_play == seat else [],
                              "received": received.get(to_play, [])}
-                    x, indices = encode(other, public=public, inputs=self.weights.inputs)
+                    x, indices = encode(other, public=public, inputs=self.weights.inputs,
+                                        jack=self.weights.jack_in(view))
                     scores = self.weights.scores32(x, indices)  # in single precision, as hnet.c's play-outs
                     chosen = DECK[indices[scores.index(max(scores))]]
                     calls += 1
@@ -224,8 +237,7 @@ class Search(Network):
             if public.tricks == 13:
                 break
             leader, cards, to_play = winner, [], winner
-        after = [a + b for a, b in zip(totals, deal_scores(public.taken, moon="adds"))]
-        return first_place_value(after, seat, self.chance), calls
+        return self.worth(view, public.taken, public.jack), calls
 
     def play_out_in_c(self, view, hands, card, public):
         """play_out, computed by hnet.c in our arena programs: the same play-out, card for card
@@ -237,14 +249,18 @@ class Search(Network):
         if direction and view.get("passed"):
             received[(seat - 1 + PASS_OFFSET[direction]) % 4] = mask(view["passed"])
         voids = sum(1 << (4 * (s - 1) + "CDHS".index(suit)) for s, suit in public.voids)
-        taken, calls = _hnet.playout(self.weights.native, [mask(hands[s]) for s in range(1, 5)],
+        taken, calls, jack = _hnet.playout(self.weights.native, [mask(hands[s]) for s in range(1, 5)],
                                      view["trick"]["leader"], [INDEX[c] for c in view["trick"]["cards"]],
                                      mask(public.seen), voids, public.taken, public.tricks,
                                      bool(view.get("hearts_broken")), view.get("scores") or [0, 0, 0, 0],
                                      DIRECTION_INDEX.get(direction, 3), seat, mask(view.get("passed") or []),
-                                     received, INDEX[card])
-        after = [a + b for a, b in zip(view.get("scores") or [0, 0, 0, 0], deal_scores(taken, moon="adds"))]
-        return first_place_value(after, seat, self.chance), calls
+                                     received, INDEX[card], public.jack or 0, self.weights.jack_in(view))
+        return self.worth(view, taken, jack), calls
+
+    def worth(self, view, taken, holder):
+        """What a deal played out is worth to this seat, from the points each seat took and the seat that took the jack of
+        diamonds: the chance of finishing first."""
+        return first_place_value(after_deal(view, taken, holder), view["seat"], self.chance)
 
 
 # The input groups whose places hnet.c is told (its enum L_*, in this order).

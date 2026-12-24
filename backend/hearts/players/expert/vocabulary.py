@@ -87,6 +87,21 @@ def _dangerous(me):
 
 
 v.term("my dangerous cards", "cards", _dangerous)
+def _may_lose(me):
+    """My cards that could lose a trick when I lead my suits from the top, were all the cards left of each suit in one
+    hand: in a suit where I hold as many of the highest cards as there are cards left, none can."""
+    mine = me.hand.cards()
+    out = [c for c in me.history.cards_left() if c not in mine]
+    losing = []
+    for suit in "CDHS":
+        held, left = cards_of_suit(mine, suit), cards_of_suit(out, suit)
+        winners = [c for c in held if all(higher(c, o) for o in left)]
+        if len(winners) < len(left):
+            losing += [c for c in held if c not in winners]
+    return losing
+
+
+v.term("my cards that may lose a trick", "cards", _may_lose)
 v.term("{cards} in suits where i hold at most {number}", "cards",
        lambda me, cards, n: [c for c in cards if len(me.hand.in_suit(c[0])) <= n])
 v.term("the suits i hold", "suits", lambda me: me.history.suits_with_cards())
@@ -327,7 +342,35 @@ def _given_up(me):
         return 100.0
     return 100 * (max(outlook.values()) - outlook[me.chosen])
 v.term("the chance my rules' card gives up", "number", lambda me: _given_up(me))
+
+
+# What the look-ahead forecasts after each card (chimera/foresight.py), for a player whose look-ahead gives forecasts.
+v.test("the forecast is known", lambda me: me.chosen in (me.outlook() or {}))
+v.term("my rules' card", "card", lambda me: me.chosen)
+v.term("how often {card} costs me the queen", "number", lambda me, card: 100 * me.outlook()[card].queen)
+v.term("how often {card} shoots me the moon", "number", lambda me, card: 100 * me.outlook()[card].moon)
+v.term("how often {card} lets an opponent shoot the moon", "number", lambda me, card: 100 * me.outlook()[card].their_moon)
+v.term("the points saved by {card}", "number", lambda me, card: me.outlook()[me.chosen].cost - me.outlook()[card].cost)
+v.term("the card that shoots the moon most often", "card",
+       lambda me: max(me.outlook(), key=lambda c: (me.outlook()[c].moon, -me.outlook()[c].points)))
+v.term("the card that costs me the least", "card", lambda me: min(me.outlook(), key=lambda c: me.outlook()[c].cost))
+v.term("how often {card} ends the game in first place", "number", lambda me, card: 100 * me.outlook()[card].ending)
+
+# The same for the pass: what each hand I could keep would cost (chimera/costs.py).
+v.type("pass", phrases=False)
+v.test("the passing forecast is known", lambda me: me.rules_pass in (me.passes or {}))
+v.term("my rules' pass", "pass", lambda me: me.rules_pass)
+v.term("the pass that keeps the cheapest hand", "pass",
+       lambda me: min(me.passes, key=lambda p: me.passes[p].kept_cost))
+v.term("the points saved after {pass}", "number",
+       lambda me, given: me.passes[me.rules_pass].kept_cost - me.passes[given].kept_cost)
+v.term("how often I take the queen after {pass}", "number", lambda me, given: 100 * me.passes[given].queen)
+v.term("how often I shoot the moon after {pass}", "number", lambda me, given: 100 * me.passes[given].moon)
+v.term("how often an opponent shoots the moon after {pass}", "number", lambda me, given: 100 * me.passes[given].their_moon)
+v.action("make {pass}", lambda me, given: given, goal="Pass")
 v.action("adopt {strategy}", lambda me, strategy: strategy, goal="Strategy")
+v.action("keep back {cards}", lambda me, cards: cards and me.kept_back.extend(cards) is None, goal="KeepBack")
+v.action("keep back {card}", lambda me, card: card and me.kept_back.append(card) is None, goal="KeepBack")
 v.action("pass {card}", lambda me, card: me.do_pass([card]), goal="More Cards Selected")
 v.action("pass {cards}", lambda me, cards: me.do_pass(cards), goal="More Cards Selected")
 

@@ -6,6 +6,7 @@
  * whose weights come from expert-v3.rules, and the last tricks are searched exactly.
  *
  *   costs = _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, weights)
+ *                         and, if need be: scores, suspect, chance, aiming, moon_self, jack, holder
  *   cards = _hrules.best_pass(mine, places, stages, seed, weights)
  *
  * A card is its index in hearts.cards.DECK: suit * 13 + rank, suits C D H S, ranks 2 to A; a set of cards is a 64-bit
@@ -21,6 +22,7 @@ typedef uint64_t Cards;
 #define SUIT(s) (0x1FFFULL << (13 * (s)))
 #define HEARTS SUIT(2)
 #define QUEEN 49
+#define JACK 22 /* the jack of diamonds: it scores only in Omnibus */
 #define ABOVE(c) (~((2ULL << (c)) - 1))
 #define BELOW(c) (BIT(c) - 1)
 #define COUNT(m) __builtin_popcountll(m)
@@ -38,12 +40,16 @@ static long weight[WEIGHTS];
    total minus the lowest of the others' (rows of 5 points from -100) and the highest total (columns of 5 points).
    With the four scores before the deal, a deal's cost is what it takes from that chance, not my points. */
 static int sheet[41][26], scores[4], use_sheet;
+/* The arena's variants: whether a moon scores -26 for the shooter and nothing for the others, what taking the jack of
+   diamonds scores (0: Standard), and who has taken it, 0 to 3 or -1. */
+static int moon_self, jack, holder;
 
 /* What a deal ending with these costs (a moon: 0 for the shooter, 26 for the others) takes from my first place. */
 static long outcome(const int *got) {
     int t[4], low = 1 << 30, others = 1 << 30, top = 0, lows = 0;
+    int less = moon_self && got[0] + got[1] + got[2] + got[3] > 40 ? 26 : 0;
     for (int i = 0; i < 4; i++) {
-        t[i] = scores[i] + got[i];
+        t[i] = scores[i] + got[i] - less;
         if (t[i] > top) top = t[i];
         if (t[i] < low) low = t[i], lows = 1;
         else if (t[i] == low) lows++;
@@ -65,6 +71,9 @@ static int scores_from(PyObject *from) {
 static Cards hand_of[4];
 
 static int points(Cards m) { return COUNT(m & HEARTS) + (m & BIT(QUEEN) ? 13 : 0); }
+
+/* Whether any of these cards scores. */
+static int worth(Cards m) { return points(m) || (jack && (m & BIT(JACK))); }
 
 static uint64_t state;
 static uint64_t next_(void) { /* splitmix64 */
@@ -94,21 +103,23 @@ static void plays(Cards left, int leader, int n, Cards trick, int top, int winne
         int p = points(trick);
         if (p) owner = owner == NOBODY || owner == winner ? winner : SPLIT;
         tricks(left, winner, owner, cost);
-        cost[winner] += p;
+        cost[winner] += p + (trick & BIT(JACK) ? jack : 0);
         return;
     }
     int player = (leader + n) & 3, best = 1000, before = -1;
     /* Nobody can do better than nothing: once a card costs this player nothing, and no moon of theirs is possible, the
        later cards can't be strictly better, so they need no search (the same choice, the highest card among equals). */
-    int floor = owner == SPLIT || (owner != NOBODY && owner != player) ? 0 : -1000;
     Cards hand = hand_of[player] & left, legal = hand, all = left | trick;
+    /* With the jack of diamonds still to be taken, nothing is less than its score. */
+    int least = all & BIT(JACK) ? jack : 0;
+    int floor = owner == SPLIT || (owner != NOBODY && owner != player) ? least : -1000;
     if (n) {
         if (hand & SUIT(top / 13)) legal = hand & SUIT(top / 13);
     } else if (!(HEARTS & ~left) && (hand & ~HEARTS)) {
         legal = hand & ~HEARTS;
     }
     /* Nor a moon of theirs, when this trick holds points that someone else is winning and none of their cards beats. */
-    if (floor && n && winner != player && points(trick) && !(legal & SUIT(top / 13) & ABOVE(top))) floor = 0;
+    if (floor == -1000 && n && winner != player && points(trick) && !(legal & SUIT(top / 13) & ABOVE(top))) floor = least;
     while (legal) {
         int c = HIGH(legal), its[4];
         legal &= ~BIT(c);
@@ -125,7 +136,7 @@ static void plays(Cards left, int leader, int n, Cards trick, int top, int winne
 }
 
 static void tricks(Cards left, int leader, int owner, int *cost) {
-    if (!points(left)) {
+    if (!worth(left)) {
         for (int i = 0; i < 4; i++) cost[i] = owner < 4 ? (i == owner ? -26 : 26) : 0;
         return;
     }
@@ -161,6 +172,12 @@ static int highest(Cards m) { /* by rank, the first suit among equals */
 
 static int lead(Cards hand, Cards left, int moon) {
     Cards legal = !(HEARTS & ~left) && (hand & ~HEARTS) ? hand & ~HEARTS : hand;
+    /* Where the jack of diamonds scores, it is led as soon as no card out beats it, and until then only for want of
+       another diamond. */
+    if (jack && (legal & BIT(JACK))) {
+        if (!(left & ~hand & SUIT(1) & ABOVE(JACK))) return JACK;
+        if (legal & ~BIT(JACK)) legal &= ~BIT(JACK);
+    }
     int queen = (left & BIT(QUEEN)) != 0, best = -1;
     long most = 0;
     for (int s = 0; s < 4; s++) {
@@ -228,6 +245,17 @@ static int plain(int player, Cards left, Cards trick, int n, int top, int winner
         return shoot(hand, left, n, top);
     if (!n) return lead(hand, left, moon);
     Cards follow = hand & SUIT(top / 13), queen = BIT(QUEEN);
+    /* Where the jack of diamonds scores: taken when the trick is worth it, won with by the last to play, and not played
+       otherwise unless it must be. */
+    if (jack && points(trick) + jack < 0) {
+        Cards over = follow & ABOVE(top) & ~queen;
+        if ((trick & BIT(JACK)) && over) return n == 3 ? LOW(over) : HIGH(over);
+        if (n == 3 && (over & BIT(JACK))) return JACK;
+    }
+    if (jack && (hand & BIT(JACK))) {
+        if (follow & ~BIT(JACK)) follow &= ~BIT(JACK);
+        if (hand & ~BIT(JACK)) hand &= ~BIT(JACK);
+    }
     if (follow) {
         Cards under = follow & BELOW(top), over = follow & ABOVE(top), rest = follow & ~queen;
         if (top > QUEEN && (under & queen)) return QUEEN;
@@ -249,6 +277,7 @@ static int finish(Cards *left, Cards trick, int n, int top, int winner, int lead
         if (!n || (c / 13 == top / 13 && c > top)) top = c, winner = player;
     }
     taken[winner] += points(trick);
+    if (trick & BIT(JACK)) holder = winner;
     return winner;
 }
 
@@ -338,10 +367,10 @@ static PyObject *costs(PyObject *self, PyObject *args) {
     unsigned long long mine, seed, pinned[3];
     PyObject *chances, *table_, *taken_, *cards_, *weights_, *scores_ = NULL;
     int need[3], table[4], taken[4], cards[13], leader, deals, exact;
-    suspect = shooter = aiming = 0, chance = 1000;
-    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|Oiii", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
+    suspect = shooter = aiming = moon_self = jack = 0, chance = 1000, holder = -1;
+    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|Oiiiiii", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
                           &pinned[1], &pinned[2], &table_, &leader, &taken_, &cards_, &deals, &exact, &seed, &weights_,
-                          &scores_, &suspect, &chance, &aiming))
+                          &scores_, &suspect, &chance, &aiming, &moon_self, &jack, &holder))
         return NULL;
     if (suspect < 0 || suspect > 3) suspect = 0;
     int laid = ints(table_, table, 3), count = ints(cards_, cards, 13);
@@ -376,6 +405,7 @@ static PyObject *costs(PyObject *self, PyObject *args) {
         if (!i || (table[i] / 13 == top / 13 && table[i] > top)) top = table[i], winner = (leader + i) & 3;
     }
     long total[13] = {0};
+    const int has_it = holder;
     for (int d = 0; d < deals; d++) {
         swaps(unseen, n, (d ? 3 : 12) * n, hands);
         shooter = suspect && (d + 1) * chance / 1000 > d * chance / 1000 ? suspect : 0; /* spread over the deals */
@@ -387,15 +417,13 @@ static PyObject *costs(PyObject *self, PyObject *args) {
             int c = cards[i], takes = !laid || (c / 13 == top / 13 && c > top), so_far[4], rest[4];
             Cards left = all & ~BIT(c);
             memcpy(so_far, taken, sizeof taken);
+            holder = has_it;
             int next = finish(&left, laid_cards | BIT(c), laid + 1, takes ? c : top, takes ? 0 : winner, leader, so_far);
-            while (points(left) && COUNT(left) / 4 > exact) next = finish(&left, 0, 0, 0, 0, next, so_far);
+            while (worth(left) && COUNT(left) / 4 > exact) next = finish(&left, 0, 0, 0, 0, next, so_far);
             tricks(left, next, owner_of(so_far), rest);
-            if (use_sheet) {
-                int got[4];
-                for (int q = 0; q < 4; q++) got[q] = so_far[q] + rest[q];
-                total[i] += outcome(got);
-            } else
-                total[i] += so_far[0] + rest[0] - taken[0];
+            for (int q = 0; q < 4; q++) rest[q] += so_far[q];
+            if (jack && holder >= 0) rest[holder] += jack;
+            total[i] += use_sheet ? outcome(rest) : rest[0] - taken[0];
         }
     }
     PyObject *out = PyList_New(count);
@@ -411,6 +439,7 @@ static int take(Cards *hand, Cards *pass, int c) {
 }
 
 static Cards plain_pass(Cards hand) {
+    if (jack) hand &= ~BIT(JACK);
     Cards pass = 0;
     int n = 0, spades = COUNT(hand & SUIT(3));
     while (n < 3 && spades < 5 && (hand & HIGH_SPADES)) n += take(&hand, &pass, HIGH(hand & HIGH_SPADES));
@@ -435,20 +464,20 @@ static int play_hand(const Cards *hands) {
         int player = (leader + n) & 3, c = 0;
         if (n) {
             Cards hand = hand_of[player], clubs = hand & SUIT(0), safe = hand & ~HEARTS & ~BIT(QUEEN);
+            if (jack && (safe & ~BIT(JACK))) safe &= ~BIT(JACK);
             c = clubs ? HIGH(clubs) : safe & OVER_QUEEN ? HIGH(safe & OVER_QUEEN) : highest(safe ? safe : hand);
         }
         left &= ~BIT(c), trick |= BIT(c);
         if (!n || (c < 13 && c > top)) top = c, winner = player;
     }
     taken[winner] += points(trick);
-    while (points(left)) winner = finish(&left, 0, 0, 0, 0, winner, taken);
+    holder = trick & BIT(JACK) ? winner : -1;
+    while (worth(left)) winner = finish(&left, 0, 0, 0, 0, winner, taken);
     int owner = owner_of(taken);
-    if (use_sheet) {
-        int got[4];
-        for (int q = 0; q < 4; q++) got[q] = owner < 4 ? (q == owner ? 0 : 26) : taken[q];
-        return outcome(got);
-    }
-    return owner < 4 ? (owner ? 26 : 0) : taken[0];
+    int got[4];
+    for (int q = 0; q < 4; q++) got[q] = owner < 4 ? (q == owner ? 0 : 26) : taken[q];
+    if (jack) got[holder] += jack;
+    return use_sheet ? outcome(got) : got[0];
 }
 
 static PyObject *best_pass(PyObject *self, PyObject *args) {
@@ -457,8 +486,9 @@ static PyObject *best_pass(PyObject *self, PyObject *args) {
     PyObject *tries_, *keep_, *weights_, *scores_ = NULL;
     static Cards passes[286];
     static long total[286];
-    suspect = shooter = aiming = 0;
-    if (!PyArg_ParseTuple(args, "KiOOKO|O", &mine, &places, &tries_, &keep_, &seed, &weights_, &scores_)) return NULL;
+    suspect = shooter = aiming = moon_self = jack = 0;
+    if (!PyArg_ParseTuple(args, "KiOOKO|Oii", &mine, &places, &tries_, &keep_, &seed, &weights_, &scores_,
+                          &moon_self, &jack)) return NULL;
     int stages = ints(tries_, tries, 8);
     if (!scores_from(scores_)) return NULL;
     if (stages < 0 || ints(keep_, keep, 8) != stages || !weights_from(weights_) || COUNT(mine) != 13) {

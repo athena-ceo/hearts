@@ -5,6 +5,7 @@ backend/tests/arena_referee.py.  The two games must be the same, card for card.
 
     .venv/bin/python arena/check.py                 # every program, mirror and mixed tables, 2 games each
     .venv/bin/python arena/check.py expert --games 5
+    .venv/bin/python arena/check.py expert-v8 --rules omnibus --end 50    # one of the arena's variants
 
 It runs under the house's own Python (the repository's .venv, with numpy), as tests/test_arena.py does for the source.
 It needs Docker, so it is not part of backend/tests; it exits 1 on any difference.
@@ -52,6 +53,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("kinds", nargs="*", default=sorted(BOT_KINDS))
     parser.add_argument("--games", type=int, default=2)
+    parser.add_argument("--rules", default="std-1", choices=("std-1", "moon-26", "omnibus"))
+    parser.add_argument("--end", type=int, default=100, help="the score that ends a game (default 100)")
     args = parser.parse_args()
     kinds = sorted(BOT_KINDS)
     failed = 0
@@ -59,7 +62,7 @@ def main():
         for table in ("mirror", "mixed"):
             others = [kind] * 3 if table == "mirror" else ([k for k in kinds if k != kind] + kinds)[:3]
             for seed in range(1, args.games + 1):
-                home, away, result = play_both([kind] + others, seed, program(kind))
+                home, away, result = play_both([kind] + others, seed, program(kind), args.rules, args.end)
                 same = strip(away) == strip(home) and result == home[-1]["totals"]
                 cards = sum(e["type"] == "card" for e in home)
                 print(f"{kind:12} {table:6} seed {seed}: {'same' if same else 'DIFFERENT'} ({cards} cards)")

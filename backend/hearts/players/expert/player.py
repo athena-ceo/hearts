@@ -5,6 +5,7 @@ slots, so an Expert carries nothing from one deal to the next that a rule reads,
 from rulebook import Session
 
 from ...cards import INDEX
+from ...rules import JACK
 from ..base import Player, Thought
 from ..cardlib import Hand, QUEEN, RuleError, Trick
 from .knowledge import Estimate, Knowledge
@@ -22,9 +23,12 @@ class Expert(Player):
     label = "Expert, 1986"
     plays_forced_cards = True  # The rules answer "One choice." and count the trick.
 
-    def __init__(self, name=None, rules=None, trace=None):
+    def __init__(self, name=None, rules=None, trace=None, omnibus=None):
+        """`omnibus`: the rules played by instead where the jack of diamonds scores."""
         super().__init__(name)
-        self.rules = rules or RULES_1986
+        self.rules = self.standard_rules = rules or RULES_1986
+        self.omnibus_rules = omnibus or self.standard_rules
+        self.kept_back = []  # the cards the rules would rather not choose from (class keep.back)
         self.trace = trace  # A list to append the name of every rule that fires, or None.
         self.session = Session(self.rules, self, self._fired if trace is not None else None)
         self.opponent = None  # The opponent the rules are thinking about.
@@ -46,6 +50,8 @@ class Expert(Player):
         self.pass_in_from = None
         self._has_passed = False
         self.scores = dict.fromkeys(_WHERE.values(), 0)  # The game score before this deal, by location; v2 reads it.
+        self.variant = None  # what the arena's variant changes in the scoring (rules.STANDARD's keys), or None
+        self.jack_taker = None  # the seat that took the jack of diamonds this deal
         self.hearts_broken = self.first_trick = False
         self._knowledge = self._estimate = None
 
@@ -110,6 +116,17 @@ class Expert(Player):
         for location, op in zip(_LOCATIONS, (self.left, self.right, self.across)):
             op.init((seat - 1 + _OFFSET[location]) % 4 + 1)
         self._has_passed = False
+        self.jack_taker = None
+
+    def _learn_variant(self, view):
+        """The scoring this deal is played by.  Only the rules' parameters say who a moon's points go to."""
+        self.variant = view.get("variant")
+        self.rules = self.omnibus_rules if self.variant and self.variant["jack"] else self.standard_rules
+        self.session.rules = self.rules
+        changed = {}
+        if self.variant and self.variant["moon"] == "1986" and "MoonAddsToOthers" in self.rules.parameters:
+            changed = {"MoonAddsToOthers": 0}
+        self.session.parameters = {**self.rules.parameters, **changed} if changed else self.rules.parameters
 
     def pass_out(self, view, replaying=False):
         """EP.PassOut.  Medley sends this on a deal with no pass too, and that is when the strategy is chosen.
@@ -119,6 +136,7 @@ class Expert(Player):
         self.strategy = None
         if view.get("scores"):
             self.scores = {_WHERE[(seat - self.seat) % 4]: score for seat, score in enumerate(view["scores"], 1)}
+        self._learn_variant(view)
         self.pass_dir = view["direction"]
         _, self.strategy = self.session.first("initial.evaluation", "Strategy")
         self.number_of_pass_cards = 0
@@ -128,13 +146,20 @@ class Expert(Player):
         rule_classes = STRATEGIES[self.strategy]["pass"]
         if "minimizing.passout" in rule_classes:
             self.session.forget(POOR_SPADES)
-        fired = []
+        fired, kept = [], []
+        if not replaying and self.strategy != "Shooting":  # Shooting's rules pass from the whole hand, or may find nothing.
+            kept = self._keep_back("keep.back.passing", self.hand.cards())
+        for card in kept:
+            self.hand.remove(card)
         while self.number_of_pass_cards != 3:  # EP.MinPass and EP.ShootPass.
             rule, _ = self._first(rule_classes, "More Cards Selected")
             fired.append(rule.name)
+        for card in kept:
+            self.hand.add(card)
         cards = list(self.pass_cards)
         if self._looks_ahead and not replaying and self.strategy == "Minimizing":
-            better = pass_by_cost(view["hand"], self.pass_dir, self.rules.parameters, self.scores)
+            better = pass_by_cost(view["hand"], self.pass_dir, self.rules.parameters, self.scores,
+                                  self.variant)
             if set(better) != set(cards):
                 for card in cards:
                     self.hand.add(card)
@@ -145,6 +170,13 @@ class Expert(Player):
         self._passed_to_opponent(cards)
         self.thought = Thought(rule=", ".join(fired))  # The passing rules give no reasons, only their names.
         return cards
+
+    def _keep_back(self, rule_class, cards):
+        """Those of these cards that the rules of this class keep back from the choice, unless that leaves too few."""
+        self.kept_back = []
+        self.session.all(rule_class, "KeepBack")
+        kept = [c for c in cards if c in self.kept_back]
+        return kept if len(cards) - len(kept) >= (3 if rule_class == "keep.back.passing" else 1) else []
 
     def _passed_to_opponent(self, cards):
         self.get_opponent((self.seat - 1 + _OFFSET[self.pass_dir]) % 4 + 1).hand_cards.extend(cards)
@@ -162,7 +194,7 @@ class Expert(Player):
     def play(self, view):
         """EP.Play."""
         if not self._has_passed:  # A table that doesn't send PassOut on a deal with no pass.
-            self.pass_out({"direction": None})
+            self.pass_out({"direction": None, "variant": view.get("variant")})
         trick = view["trick"]
         rule, card = self._choose(trick["leader"], trick["cards"], view["hearts_broken"], view["first_trick"])
         better = self._look_ahead(card, trick["cards"])
@@ -199,7 +231,13 @@ class Expert(Player):
         self.trick_number += 1
         if self.strategy == "Shooting":
             self.session.forget(WEAKEST_SUIT)
-        return self._first(STRATEGIES[self.strategy][mode], "PlayCard")
+        legals, kept = self.legals, self._keep_back("keep.back", self.legals)
+        if not kept:
+            return self._first(STRATEGIES[self.strategy][mode], "PlayCard")
+        self.legals = [c for c in legals if c not in kept]
+        chosen = self._first(STRATEGIES[self.strategy][mode], "PlayCard")
+        self.legals, self._estimate = legals, None
+        return chosen
 
     def knowledge(self):
         """What is certain about the opponents' hands, worked out once per decision (Expert v2)."""
@@ -231,6 +269,8 @@ class Expert(Player):
             self.maggie_status = "Played"
             self.maggie_location = "Elsewhere"
         winner = finished.winner
+        if JACK in finished.cards:
+            self.jack_taker = winner
         points = self.history.compute_stats(finished, _WHERE[(winner - self.seat) % 4])
         if winner != self.seat:
             self.get_opponent(winner).points = points
@@ -257,7 +297,7 @@ class Expert(Player):
         opponent models and certainties, which depend only on the finished tricks.  Nothing read from earlier deals
         survives but the game score, which the view gives (v2's rules read it), and Shooter is only read while Eclipsing, after being set this deal.
         """
-        replay = Expert(self.name, self.rules)
+        replay = Expert(self.name, self.standard_rules, omnibus=self.omnibus_rules)
         seat = view["seat"]
         if view["decision"] == "pass":
             replay.give_hand(view["hand"], seat)
@@ -270,7 +310,8 @@ class Expert(Player):
         passed, received = view["passed"], view["received"]
         dealt = [c for c in view["hand"] + mine + passed if c not in received]
         replay.give_hand(dealt, seat)
-        replay.pass_out({"direction": view["direction"], "scores": view.get("scores")}, replaying=True)
+        replay.pass_out({"direction": view["direction"], "scores": view.get("scores"), "variant": view.get("variant")},
+                        replaying=True)
         if view["direction"]:
             replay.hand = Hand([c for c in dealt if c not in passed])
             replay.pass_cards = list(passed)

@@ -13,7 +13,7 @@ import pytest
 
 from arena_referee import play_both, strip
 from hearts import DECK
-from hearts.arena import ProtocolError, Seat, ours, run, theirs
+from hearts.arena import ProtocolError, Seat, ours, read_rules, run, theirs
 from hearts.players import BOT_KINDS
 from hearts.players.base import Player
 
@@ -73,9 +73,41 @@ def test_a_real_arena_transcript_reads_through():
     assert result == [int(x) for x in lines[-1].split()[1:]]
 
 
-def test_an_unknown_rules_id_fails_loudly():
-    with pytest.raises(ProtocolError):
-        run(lambda s: Scripted([]), iter(["INIT 0 1 std-2"]), print)
+STANDARD = {"pass": "left_right_across_hold", "jack_of_diamonds": "0", "moon": "others", "end": "100"}
+
+
+@pytest.mark.parametrize("words, changed", [
+    ("", {}),
+    ("std-1", {}),
+    ("std-2 anything", {}),
+    ("std-1 moon=self end=50", {"moon": "self", "end": "50"}),
+    ("std-1 jack_of_diamonds=-10", {"jack_of_diamonds": "-10"}),
+    ("pass=left_right_across_hold jack_of_diamonds=0 moon=others end=100", {}),
+    ("pass=none jack_of_diamonds=-10 moon=self end=50",
+     {"pass": "none", "jack_of_diamonds": "-10", "moon": "self", "end": "50"}),
+])
+def test_the_rules_are_read_from_init(words, changed):
+    log = []
+    assert read_rules(words.split(), log.append) == {**STANDARD, **changed}
+    assert log == []
+
+
+def test_an_unknown_rule_is_logged_and_the_game_played_on():
+    log = []
+    assert read_rules("shape=round end=75 moon=self".split(), log.append) == {**STANDARD, "moon": "self"}
+    assert len(log) == 2
+
+
+@pytest.mark.parametrize("rules", ["", " std-1 moon=self end=50",
+                                   " pass=left_right_across_hold jack_of_diamonds=0 moon=others end=100"])
+def test_a_game_is_played_whatever_init_says(rules):
+    with gzip.open(FIXTURES / "arena_transcript.json.gz", "rt") as f:
+        recorded = json.load(f)
+    lines, answers, out = recorded["stdin"].splitlines(), recorded["stdout"].splitlines(), []
+    assert lines[0].startswith("INIT ")
+    lines[0] = " ".join(lines[0].split()[:3]) + rules
+    run(lambda s: Scripted(answers), iter(lines), out.append)
+    assert out == answers
 
 
 def test_a_trick_the_arena_sees_differently_fails_loudly():

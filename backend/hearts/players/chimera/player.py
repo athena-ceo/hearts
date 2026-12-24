@@ -3,17 +3,22 @@
 tried; they read what the advisers say through phrases of the Expert's vocabulary ("the outlook is known", "the card
 with the best outlook", ...).  The outlook is worked out only when a rule asks for it."""
 import pkgutil
+import random
 from pathlib import Path
 
 from rulebook import load_text
 
-from ...cards import DECK
+from ...cards import DECK, INDEX, PASS_OFFSET
+from ...game import Deal
+from ...rules import deal_scores
 from ..base import Thought
 from ..belief import BeliefSearch, seen_from, shared_belief
 from ..cardlib import RuleError
 from ..expert import RULES_V2, Expert
 from ..expert.vocabulary import VOCABULARY
-from ..network import shared_weights
+from .costs import after_each_pass
+from .foresight import ForesightSearch, SteadySearch
+from ..network import Network, shared_weights
 from ..search import distinct
 
 HERE = Path(__file__).resolve().parent
@@ -27,29 +32,64 @@ RULES_CHIMERA_V3 = load_text(pkgutil.get_data(__package__, "chimera-v3.rules").d
                              failure=RuleError, path=HERE / "chimera-v3.rules")
 RULES_CHIMERA_V4 = load_text(pkgutil.get_data(__package__, "chimera-v4.rules").decode(), VOCABULARY, RULES_CHIMERA_V3,
                              failure=RuleError, path=HERE / "chimera-v4.rules")
+RULES_CHIMERA_V5 = load_text(pkgutil.get_data(__package__, "chimera-v5.rules").decode(), VOCABULARY, RULES_CHIMERA_V4,
+                             failure=RuleError, path=HERE / "chimera-v5.rules")
+RULES_CHIMERA_V6 = load_text(pkgutil.get_data(__package__, "chimera-v6.rules").decode(), VOCABULARY, RULES_CHIMERA_V5,
+                             failure=RuleError, path=HERE / "chimera-v6.rules")
+RULES_CHIMERA_V7 = load_text(pkgutil.get_data(__package__, "chimera-v7.rules").decode(), VOCABULARY, RULES_CHIMERA_V6,
+                             failure=RuleError, path=HERE / "chimera-v7.rules")
 
 
-def outlook_search():
-    """Heartthrob v6's look-ahead, as an adviser: every legal card rated, none preferred."""
-    return BeliefSearch("outlook", weights=shared_weights("HEARTSNET-2"), belief=shared_belief("BELIEF-5"),
-                        per_move=4200, per_deal=20400, every_deal=True, tricks=(2, 12), leads=True, late=7,
-                        late_deals=200, top=None, keep_first=True)
+def outlook_search(kind=BeliefSearch, first_trick=2):
+    """Heartthrob v6's look-ahead, as an adviser: every legal card rated, none preferred.  It has no network of its own for
+    Omnibus: with HEARTSNET-2-OMNIBUS playing the imagined deals, Chimera won 7.8 ± 5.5 fewer games in 100 (400 games,
+    2026-12-22)."""
+    # The belief network first: its file needs the most room while it is read, of the arena's 64 MiB.
+    return kind("outlook", belief=shared_belief("BELIEF-5"), weights=shared_weights("HEARTSNET-2"), per_move=4200,
+                per_deal=20400, every_deal=True, tricks=(first_trick, 12), leads=True, late=7, late_deals=200, top=None,
+                keep_first=True)
 
 
 class Chimera(Expert):
     kind = "chimera"
     label = "Chimera: rules deciding, networks advising"
 
-    def __init__(self, name=None, rules=None, trace=None, search=None):
-        super().__init__(name or "Chimera", rules or RULES_CHIMERA_V0, trace)
+    def __init__(self, name=None, rules=None, trace=None, search=None, omnibus=None):
+        super().__init__(name or "Chimera", rules or RULES_CHIMERA_V0, trace, omnibus)
         self.search = search or outlook_search()
         self.view = None
         self._outlook = None
         self._hands = None
         self.chosen = None
 
+    def pass_out(self, view, replaying=False):
+        """The passing rules choose first.  Then the rules of class outlook.pass may prefer another pass, from what each
+        hand I could keep is expected to cost.  The networks know nothing of the jack of diamonds: a pass that gives a
+        card the passing rules keep back for it (omnibus.rules) isn't considered."""
+        self.kept_back = []
+        cards = super().pass_out(view, replaying)
+        if not cards or replaying or not isinstance(self.search, SteadySearch):
+            return cards
+        self.rules_pass = tuple(sorted(cards, key=INDEX.get))
+        self.passes = {given: found for given, found in after_each_pass(view["hand"], self.pass_dir).items()
+                       if given == self.rules_pass or not set(given) & set(self.kept_back)}
+        rule, chosen = self.session.first("outlook.pass", "Pass")
+        self.passes = None
+        if rule is None or chosen == self.rules_pass:
+            return cards
+        receiver = self.get_opponent((self.seat - 1 + PASS_OFFSET[self.pass_dir]) % 4 + 1).hand_cards
+        for card in cards:
+            self.hand.add(card)
+            receiver.remove(card)
+        for card in chosen:
+            self.hand.remove(card)
+        receiver.extend(chosen)
+        self.pass_cards = list(chosen)
+        self.thought = Thought(text=rule.reason, rule=rule.name)
+        return list(chosen)
+
     def outlook(self):
-        """{legal card: chance of finishing first}, or None when there is none to have (one card, outside the tricks
+        """{legal card: chance of finishing first, or its Forecast for a ForesightSearch}, or None when there is none to have (one card, outside the tricks
         the look-ahead covers, or no allowance left)."""
         if self._outlook is None:
             self._outlook = {}
@@ -92,17 +132,61 @@ class Chimera(Expert):
                 chance *= 1 - self.holds(opponent, card)
         return chance
 
+    def pass_neighbours(self, hand, direction, cards, deals):
+        """The pass referee, as a gauge (too costly for the arena's allowance): the rules' pass against its neighbours,
+        each pass that swaps one of its cards for one I keep (never the network's choice).  All are tried on a third of
+        the deals, the best three again on all of them with the rules' pass, and the best of those once more against the
+        rules' pass on fresh deals: picking the best of many on the same deals flatters it.  (points a deal the rules'
+        pass leaves, the best neighbour, the points it leaves), from the fresh deals."""
+        swaps = [sorted([c for c in cards if c != out] + [inn]) for out in cards for inn in hand if inn not in cards]
+        first = self._pass_costs(hand, direction, [cards] + swaps, max(1, deals // 3))
+        best = sorted(range(len(swaps)), key=lambda k: first[k + 1])[:3]
+        final = self._pass_costs(hand, direction, [cards] + [swaps[k] for k in best], deals, salt=1)
+        swap = swaps[best[min(range(1, len(final)), key=final.__getitem__) - 1]]
+        mine, theirs = self._pass_costs(hand, direction, [cards, swap], deals, salt=2)
+        return mine, swap, theirs
+
+    def _pass_net(self):
+        if getattr(self, "_net", None) is None:
+            self._net = Network("pass referee", weights=shared_weights("HEARTSNET-2"))
+        return self._net
+
+    def _pass_costs(self, hand, direction, passes, deals, salt=0):
+        """Each pass's average deal points for me over the same imagined deals: the other hands dealt at random, the
+        opponents passing and everyone playing as HeartsNet 2.  Seeded by the hand, so the same hand gives the same
+        answer; `salt` gives other deals."""
+        rng = random.Random(sum(1 << i for i, c in enumerate(DECK) if c in hand) * 3 + salt)
+        others, net, totals = [c for c in DECK if c not in hand], self._pass_net(), [0] * len(passes)
+        for _ in range(deals):
+            rng.shuffle(others)
+            hands = [list(hand)] + [others[13 * i:13 * i + 13] for i in range(3)]
+            given = []
+            for s in range(2, 5):
+                d = Deal(hands, direction, 1, (0, 0, 0, 0), moon="adds")
+                net.give_hand(list(hands[s - 1]), s)
+                given.append(net.pass_out(d.view(s)))
+            for k, mine in enumerate(passes):
+                d = Deal(hands, direction, 1, (0, 0, 0, 0), moon="adds")
+                d.submit_pass(1, list(mine))
+                for s in range(2, 5):
+                    d.submit_pass(s, given[s - 2])
+                while d.phase == "play":
+                    s = d.to_play
+                    d.submit_play(s, net.play(d.view(s)))
+                totals[k] += deal_scores(d.taken, moon="adds")[0]
+        return [t / deals for t in totals]
+
     def play(self, view):
         self.view, self._outlook, self._hands = view, None, None
         card = super().play(view)
-        if self._outlook:
+        if self._outlook and not isinstance(self.search, ForesightSearch):
             self.thought = Thought(text=self.thought.text, rule=self.thought.rule,
                                    shares={c: round(v, 3) for c, v in self._outlook.items()})
         return card
 
     def _choose(self, leader, trick_cards, hearts_broken, first_trick):
         rule, card = super()._choose(leader, trick_cards, hearts_broken, first_trick)
-        self.chosen = card
+        self.chosen, self.chosen_rule = card, rule.name if rule else None
         advised, value = self.session.first("outlook.play", "PlayCard")
         return (advised, value) if advised else (rule, card)
 

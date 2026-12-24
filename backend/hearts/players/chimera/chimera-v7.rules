@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v7 (2026-12-23): forecasts from the first card on, and for the pass.  Two small networks say what will happen
+# after each hand I could keep and after each card (costs.py), never what to do; the imagined deals of v6 refine the
+# second (foresight.py).  The rules choose first, in the pass as in the play, and change their mind for a forecast with
+# a reason that can be read.  Steadier forecasts are worth acting on sooner than v6's.
+#
+# The numbers were chosen, and the trial version measured on other deals, at a table of copies of three arena bots.
+
+parameter WorthChanging: the points worth changing my card for = 0.3
+parameter WorthPassing: the points worth changing my pass for = 0.4
+
+class outlook.pass: the last word on the pass, from what each hand I could keep is expected to cost
+
+rule foresight.end.in.first in outlook.play weight 92
+  reason "The game may end with this deal, and in the deals I imagine this card leaves me first more often."
+  when
+    the forecast is known
+    let the change be the card that costs me the least
+    the points saved by the change are at least the points worth changing my card for
+    how often the change ends the game in first place is at least how often my rules' card ends the game in first place plus 5
+  then play the change
+
+rule foresight.keep.the.moon in outlook.pass weight 100
+  reason "With the hand this pass keeps, I expect to shoot the moon more often."
+  when
+    the passing forecast is known
+    let the change be the pass that keeps the cheapest hand
+    the points saved after the change are at least the points worth changing my pass for
+    how often I shoot the moon after the change is at least how often I shoot the moon after my rules' pass plus 4
+  then make the change
+
+rule foresight.pass.against.their.moon in outlook.pass weight 95
+  reason "With the hand this pass keeps, I expect an opponent to shoot the moon less often."
+  when
+    the passing forecast is known
+    let the change be the pass that keeps the cheapest hand
+    the points saved after the change are at least the points worth changing my pass for
+    how often an opponent shoots the moon after my rules' pass is at least how often an opponent shoots the moon after the change plus 2
+  then make the change
+
+rule foresight.pass.against.the.queen in outlook.pass weight 90
+  reason "With the hand this pass keeps, I expect to take the queen less often."
+  when
+    the passing forecast is known
+    let the change be the pass that keeps the cheapest hand
+    the points saved after the change are at least the points worth changing my pass for
+    how often I take the queen after my rules' pass is at least how often I take the queen after the change plus 3
+  then make the change
+
+rule foresight.pass.fewer.points in outlook.pass weight 80
+  reason "With the hand this pass keeps, I expect to take fewer points."
+  when
+    the passing forecast is known
+    let the change be the pass that keeps the cheapest hand
+    the points saved after the change are at least the points worth changing my pass for
+  then make the change
