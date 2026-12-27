@@ -2,11 +2,11 @@
 """The players, each answering the six messages of the 1986 protocol.  See base.py."""
 from .base import Player, Thought
 from .belief import BeliefSearch, shared_belief
-from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES_CHIMERA_V4, RULES_CHIMERA_V5, RULES_CHIMERA_V6, RULES_CHIMERA_V7, Chimera, ForesightSearch, SteadySearch, outlook_search
+from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES_CHIMERA_V4, RULES_CHIMERA_V5, RULES_CHIMERA_V6, RULES_CHIMERA_V7, RULES_CHIMERA_V8, Chimera, ForesightSearch, SteadySearch, outlook_search
 from .clown import Clown
 from .conservative import Conservative
 from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, Expert, with_omnibus
-from .rivals import RivalSearch
+from .rivals import BolderSearch, RivalSearch
 from .network import Network, shared_weights
 from .search import Search
 
@@ -33,6 +33,9 @@ EXPERIMENTS = {"chimera-v0": lambda name: Chimera(name or "Chimera v0"),
                "chimera-v7-omnibus": lambda name: Chimera(name or "Chimera v7, ready for Omnibus", rules=RULES_CHIMERA_V7,
                                                           omnibus=with_omnibus(RULES_CHIMERA_V7),
                                                           search=outlook_search(SteadySearch, first_trick=0)),
+               "chimera-v8": lambda name: Chimera(name or "Chimera v8", rules=RULES_CHIMERA_V8,
+                                                  omnibus=with_omnibus(RULES_CHIMERA_V8),
+                                                  search=outlook_search(SteadySearch, first_trick=0)),
                "chimera-v5-omnibus": lambda name: Chimera(name or "Chimera v5, ready for Omnibus", rules=RULES_CHIMERA_V5,
                                                           omnibus=with_omnibus(RULES_CHIMERA_V5)),
                "expert-v2": lambda name: Expert(name or "Expert v2", rules=RULES_V2),
@@ -72,6 +75,12 @@ EXPERIMENTS = {"chimera-v0": lambda name: Chimera(name or "Chimera v0"),
                                                               per_deal=20400, every_deal=True, margin=0.02,
                                                               tricks=(2, 12), leads=True, late=7, late_deals=200),
                "network-2-rivals": lambda name: RivalSearch(name or "HeartsNet 2, knowing its rivals",
+                                                            belief=shared_belief("BELIEF-5"),
+                                                            weights=shared_weights("HEARTSNET-2"),
+                                                            omnibus=shared_weights(OMNIBUS_NET), per_move=4200,
+                                                            per_deal=20400, every_deal=True, margin=0.02,
+                                                            tricks=(2, 12), leads=True, late=7, late_deals=200),
+               "network-2-bolder": lambda name: BolderSearch(name or "HeartsNet 2, bolder when behind",
                                                             belief=shared_belief("BELIEF-5"),
                                                             weights=shared_weights("HEARTSNET-2"),
                                                             omnibus=shared_weights(OMNIBUS_NET), per_move=4200,

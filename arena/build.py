@@ -114,7 +114,7 @@ def modules_for():
     nothing.  Everything loaded counts, what this interpreter loaded before the games too (the program starts with
     none of it, linecache for one), and the referee's own imports, which cost little."""
     script = TRACE.format(backend=str(BACKEND), tests=str(BACKEND / "tests"))
-    lines = subprocess.run([sys.executable, "-I", "-S", "-c", script], check=True, capture_output=True, text=True).stdout
+    lines = subprocess.run([sys.executable, "-I", "-S", "-c", script], check=True, stdout=subprocess.PIPE, text=True).stdout
     found = {}
     for line in lines.splitlines():
         name, path, package = line.split()
@@ -148,7 +148,7 @@ def recorded(package, name):
     return get_data(package, name)
 pkgutil.get_data = recorded
 bot = make_bot({kind!r})
-read += getattr(bot, "files", ())  # what it reads only when a game needs it
+read += [*getattr(bot, "files", ()), *filter(None, [getattr(bot, "first", None)])]  # what it reads only when a game needs it
 print(*read)
 """
 
@@ -225,8 +225,10 @@ def build(kind, name):
     run(clang, *flags, "-O3", "-msimd128", "-ffp-contract=off", "-c", REPO / "arena" / "hnet.c", "-o", work / "hnet.o")
     run(clang, *flags, "-O3", "-ffp-contract=off", "-c", REPO / "arena" / "hrules.c", "-o", work / "hrules.o")
     run(clang, *flags, "-O3", "-ffp-contract=off", "-c", REPO / "arena" / "hcost.c", "-o", work / "hcost.o")
+    # The stack comes out of the arena's 64 MiB.  CPython raises RecursionError at 4 MB of it (Py_C_STACK_SIZE), so half of
+    # CPython's own 16 MiB is ample, and the other half goes to the networks (2026-12-25).
     raw = work / f"{name}.raw.wasm"
-    run(clang, "--target=wasm32-wasip1", "-z", "stack-size=16777216", "-Wl,--stack-first",
+    run(clang, "--target=wasm32-wasip1", "-z", "stack-size=8388608", "-Wl,--stack-first",
         "-Wl,--initial-memory=41943040", "-o", raw, work / "main.o", work / "frozen.o", work / "hnet.o", work / "hrules.o",
         work / "hcost.o",
         WASI / "libpython3.14.a",

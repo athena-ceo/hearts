@@ -173,3 +173,58 @@ class RivalSearch(BeliefSearch):
 
     def reading(self, seat):
         return self.seated[seat] if self.seated else super().reading(seat)
+
+
+FIRST = "RIVAL-FIRST"  # HEARTSNET-5, trained on the chance of finishing first alone (run f1), in a rival's file
+BEHIND = 0.22          # below this chance of finishing first, a deal is played for first place only
+SHARE = 0.08           # and another card needs to be better by this share of that chance, no longer by a fixed margin
+
+
+class Contender(Rival):
+    """A network in a rival's file that passes and plays for us: its choices too are in single precision."""
+
+    def scores(self, x, legal):
+        return self.scores32(x, legal)
+
+    def scores32(self, x, legal):
+        return _hnet.scores32(self.native, x, legal) if self.native else super().scores32(x, legal)
+
+
+class BolderSearch(RivalSearch):
+    """RivalSearch, bolder when behind (Harley, 2026-12-25): only first place counts, and second is worth no more than fourth.
+
+    HEARTSNET-2 learned from points as well, so it hardly changes its pass or its cards when it is losing.  In a deal that
+    begins with less than BEHIND chance of finishing first, the network trained for first place alone passes, proposes the
+    cards and plays our seat in the play-outs.  In every other deal, and where the jack of diamonds scores, this is
+    RivalSearch, card for card."""
+    kind = "network-bolder"
+    label = "Neural network, knowing its rivals, bolder when behind"
+
+    def __init__(self, name=None, weights=None, first=FIRST, calls=(3800, 18500), **options):
+        super().__init__(name, weights, **options)
+        self.first = first
+        self.usual = None   # our network, margin, per_move and per_deal in every other deal, noted at the first choice
+        self.calls = calls  # per_move and per_deal then: this network reads more, so each of its calls costs more
+
+    def networks(self):
+        if self.known is None:
+            self.known = [self.usual[0] if self.usual else self.standard, *map(shared_rival, self.files)]
+        return self.known
+
+    def choose_weights(self, view):
+        if self.usual is None:
+            self.usual = self.standard, self.margin, self.per_move, self.per_deal
+        self.standard, self.margin, self.per_move, self.per_deal = self.usual
+        if self.by_standard(view):
+            chance = self.chance(view.get("scores") or [0, 0, 0, 0], view["seat"])
+            if chance < BEHIND:
+                self.standard, self.margin = shared_contender(self.first), SHARE * chance
+                self.per_move, self.per_deal = map(min, self.calls, self.usual[2:])
+        super().choose_weights(view)
+
+
+def shared_contender(name):
+    """Kept apart from the rivals' copies, read as it is first needed: at the start the memory is short."""
+    if (name, "ours") not in _shared:
+        _shared[name, "ours"] = Contender(name)
+    return _shared[name, "ours"]

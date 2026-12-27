@@ -68,10 +68,14 @@ def after_deal(view, taken, holder):
 
 def distinct(cards, view):
     """The cards, without those that can't play differently from one before them: of the same suit and worth the same
-    points, with every card ranked between them in this hand or already played.  Where the jack of diamonds scores, it
-    is like no other card."""
+    points, with every card ranked between them in this hand or already played.  The card winning this trick is still in
+    play: one of ours under it ducks, one over it takes the trick.  Where the jack of diamonds scores, it is like no
+    other card."""
     jack = (view.get("variant") or STANDARD)["jack"]
-    gone = set(view["hand"]) | set(view["trick"]["cards"]) | {c for t in view.get("history") or [] for c in t["cards"]}
+    trick = view["trick"]["cards"]
+    gone = set(view["hand"]) | set(trick) | {c for t in view.get("history") or [] for c in t["cards"]}
+    if trick:
+        gone.discard(max((c for c in trick if c[0] == trick[0][0]), key=RANK_OF.get))
     kept = []
     for card in cards:
         if not any(k[0] == card[0] and points(k) == points(card) and all(c in gone for c in between(k, card))

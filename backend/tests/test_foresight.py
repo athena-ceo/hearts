@@ -15,7 +15,7 @@ from hearts.players.chimera.foresight import Forecast
     ([0, 26, 0, 0], 0, 0, 1, 0, 0),      # the lowest opponent's own moon isn't points sent to them
 ])
 def test_what_a_deal_is_worth(taken, queen, moon, theirs, points, rival):
-    found = ForesightSearch.worth(None, {"scores": [30, 10, 40, 50], "seat": 1}, taken, 0)
+    found = ForesightSearch.worth(ForesightSearch, {"scores": [30, 10, 40, 50], "seat": 1}, taken, 0)
     assert (found.queen, found.moon, found.their_moon, found.points, found.rival) == (queen, moon, theirs, points, rival)
 
 
@@ -23,9 +23,9 @@ def test_what_a_deal_is_worth(taken, queen, moon, theirs, points, rival):
 def test_the_jack_counts_for_me_and_for_the_rival_only_where_it_scores(holder, points, rival):
     view = {"scores": [30, 10, 40, 50], "seat": 1}
     omnibus = {**view, "variant": {"moon": "adds", "jack": -10}}
-    found = ForesightSearch.worth(None, omnibus, [3, 5, 18, 0], holder)
+    found = ForesightSearch.worth(ForesightSearch, omnibus, [3, 5, 18, 0], holder)
     assert (found.points, found.rival) == (points, rival)
-    found = ForesightSearch.worth(None, view, [3, 5, 18, 0], holder)
+    found = ForesightSearch.worth(ForesightSearch, view, [3, 5, 18, 0], holder)
     assert (found.points, found.rival) == (3, 5)
 
 

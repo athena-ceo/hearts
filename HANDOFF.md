@@ -15,8 +15,9 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   the rules by `key=value`. From **February 1** INIT no longer says `std-1`, and programs built before 2026-12-22 (but for
   Chimera v5 and later) stop with an error on it: Heartthrob and Graybeard must be replaced by then. A bot needs every
   variant to be in the arena's global ranking.
-- **Uploaded:** `network-2-rivals` (Heartthrob v7), which plays the variants and takes the place of `network-2-omnibus`.
-- **Built, not uploaded:** `expert-v8` (Graybeard), `chimera-v7-omnibus` (Chimera), in `arena/out/`. What they do and what was measured: CHANGELOG, 2026-12-22. Harley uploads them.
+- **Uploaded** (the arena's hashes checked 2026-12-27): `network-2-bolder` (Heartthrob v8), `expert-v8` (Graybeard;
+  CHANGELOG, 2026-12-22) and `chimera-v8` (Chimera; CHANGELOG, 2026-12-26). All three play the variants.
+- **Built, not uploaded:** Heartthrob v9, `arena/out/heartthrob-v9.wasm` (v8 with the corrected look-ahead). Harley uploads it.
 - **Memory is the tight limit:** Heartthrob's program needs about 62 of the arena's 64 MiB to start. Read the belief
   network first, and check a new program on the arena's runner (`arena/practice.py`), not only with `arena/check.py`,
   which sets no limit.
@@ -29,8 +30,9 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   decision, networks only predict and assess, and a look-ahead (the "referee") vetoes a rule's card only past a margin.
   Success is two numbers: the share of cards chosen by rules a person can use at the table, and the strength given up.
   "Asking the network for its favourite card" is ruled out. Design and decisions: `docs/design/CHIMERA.md`.
-- **State (2026-12-23):** `chimera-v7` is the best and the first readable one stronger than v5 (CHANGELOG 2026-12-23).
-  Its program, `arena/out/chimera-v7.wasm`, is checked card for card and practised on the arena's runner. It is live there since 2026-12-23 (version 3). **Bar for a new upload** (Harley, 2026-12-22): stronger than the current
+- **State (2026-12-26):** `chimera-v8` is the best: v7 with prices that follow the score (14 rules) and the corrected
+  look-ahead, +3.6 ± 1.2 first places in 100 over v7 (CHANGELOG 2026-12-26). `arena/out/chimera-v8.wasm` is live at
+  the arena (its hash checked 2026-12-27), in place of `chimera-v7`. **Bar for a new upload** (Harley, 2026-12-22): stronger than the current
   Chimera in real games, explainable, ideally better than Graybeard.
 - **Judge changes at an arena-like table**, with copies of the arena's bots: the house tables flattered Chimera. The
   harness and the scripts that made v7's two networks are in `out/pilot/chimera-v7-training/` (local; they need the
@@ -38,8 +40,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Tools (local, `out/pilot/`):** `passgap*.py` (pass gap analysis: every single-card exchange rated by `passref.rate`),
   `passvar2.py`/`passvar5.py` (pass rule variants), `qs4.py` (targeted hands). Play: a scratch harness compared
   variants rules-only at a table of three expert-v2 (a table of HN2 hides rule differences) and with the referee on.
-- **Next:** Heartthrob v6 is still about 17 first places in 100 above v5 at the arena-like table, mostly through fewer
-  points and queens in ordinary deals. `chimera-v7-omnibus` replaces v7 at the arena before January 4.
+- **Next:** Heartthrob v7 was 6.6 ± 3.2 first places in 100 above the price table alone (before the look-ahead's
+  correction, which both now have). The gap is in the rules' first choice of card, most clearly when leading.
 
 ## In progress (2026-11-29): our players at the Hearts Bot Arena — entered (Heartthrob, Narcissus, Graybeard)
 
@@ -196,12 +198,18 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
 - **Heartthrob v6, `network-2-belief-5` (2026-12-17), ready for Harley to upload:** v5 with a belief network taught
   further on 120,000 home games with the real Ava v5 and Wren v6 (`data/BELIEF-5`); about +1.3 ± 1.0 over v5. More games
   no longer help, and teaching the playing network from the search didn't either (CHANGELOG).
-- **Heartthrob v7, `network-2-rivals` (2026-12-23), live at the arena** (`arena/out/heartthrob-v7.wasm`, sha256
+- **Heartthrob v7, `network-2-rivals` (2026-12-23), live at the arena until 2026-12-25** (`arena/out/heartthrob-v7.wasm`, sha256
   1d8811d8…d5b7; 1st at 2721 ± 57 after 2,146 games on 2026-12-24): v6 with copies of Wren v9, Ava v11 and Deep-CFR, which it recognises from the cards they played and imagines
   as themselves; it also plays the arena's variants. +3 first places in 100 over v6 when its copies match the bots, about
   +1 (within chance) when they are a version off, nothing against others (CHANGELOG). So the copies want teaching again
   when those bots change: `out/heartthrob-v7-training/` (local; `clonedata.py`, `clone3.py`, `quant.py`), from the newest games
   of `arena/collect.py --bot`. Fuel: `drive.py` and `fuel3.py` there, on fixed seeds.
+- **Heartthrob v8, `network-2-bolder` (2026-12-25), live at the arena since that evening** (`arena/out/heartthrob-v8.wasm`,
+  sha256 fd68ef35…): v7, but in a deal it begins with less than 22% chance of finishing first, a network trained for first
+  place alone plays our seat. +1.65 ± 1.48 first places in 100 over v7. **v9 (2026-12-26)** is the same kind with the
+  corrected look-ahead, +0.95 ± 0.65 over v8 (`arena/out/heartthrob-v9.wasm`, sha256 9c24f7f2…), ready for Harley to upload.
+  Shooting more often from behind was tried a dozen ways and gained nothing (CHANGELOG, 2026-12-26). The network's file is made by
+  `quant2.py` in `out/heartthrob-v7-training/` (local).
 - **Shared bots (2026-12-15):** authors can share a version's module; Harley shared Heartthrob v5, Narcissus v1 and
   Graybeard v4. The arena's guide lets others play, train against, take apart and imitate a shared bot, never pass it on
   or enter it, so modules stay out of the repository. Wren v6 is in `arena/out/wren-v6.wasm` (local); the adapter that

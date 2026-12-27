@@ -219,6 +219,7 @@ v.term("my total", "number", lambda me: _total(me, "My"))
 v.term("the total of {opponent}", "number", lambda me, op: _total(me, _where(me, op)))
 v.term("the lowest score of the others", "number", lambda me: min(me.scores[_where(me, op)] for op in _opponents(me)))
 v.term("the highest score of the others", "number", lambda me: max(me.scores[_where(me, op)] for op in _opponents(me)))
+v.term("the highest score of all", "number", lambda me: max(me.scores.values()))
 v.term("the lowest total of the others", "number", lambda me: min(_total(me, _where(me, op)) for op in _opponents(me)))
 v.term("the highest total of the others", "number",
        lambda me: max(_total(me, _where(me, op)) for op in _opponents(me)))
@@ -355,6 +356,11 @@ v.term("the card that shoots the moon most often", "card",
        lambda me: max(me.outlook(), key=lambda c: (me.outlook()[c].moon, -me.outlook()[c].points)))
 v.term("the card that costs me the least", "card", lambda me: min(me.outlook(), key=lambda c: me.outlook()[c].cost))
 v.term("how often {card} ends the game in first place", "number", lambda me, card: 100 * me.outlook()[card].ending)
+
+# What those forecasts are worth at this score (chimera-v8.rules), in points of mine.
+v.action("value my moon at {number}", lambda me, worth: (float(worth),), goal="MoonWorth")  # (0,): a rule that answers 0 has fired
+v.action("value their points at {number} and {number} and {number}",
+         lambda me, lowest, middle, highest: (float(lowest), float(middle), float(highest)), goal="PointsWorth")
 
 # The same for the pass: what each hand I could keep would cost (chimera/costs.py).
 v.type("pass", phrases=False)

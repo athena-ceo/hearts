@@ -1,0 +1,99 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v8 (2026-12-26): what things are worth depends on the score.  Only first place counts at the arena, so fourth
+# is no worse than second (Harley, 2026-12-25).  Up to v7 a point, a moon and an opponent's point had one price each,
+# whatever the score.  Here two classes of rules set them at the start of each deal, and the forecasts are compared at
+# those prices when a card is played.  The pass keeps v7's prices: other prices there gained nothing.
+#
+# A price is in points of mine: a moon at 27 is worth taking 27 points for.  The lines and the figures were read off the
+# chance of finishing first at thousands of real scores, then rounded.
+
+parameter TheirMoonCosts: what an opponent's moon costs me during the play = 16
+
+class score.moon: what a moon of mine is worth at this score
+class score.points: what a point is worth when an opponent takes it, for the opponent with the lowest score, the next and the highest
+
+rule moon.wins.the.game in score.moon weight 100
+  reason "A moon would end the game with me first."
+  when
+    the moon adds to the others is 1
+    the highest score of the others plus 26 is at least the score that ends the game
+    my score is below the lowest score of the others plus 26
+  then value my moon at 45
+
+rule moon.loses.the.game in score.moon weight 95
+  reason "A moon would end the game with someone else first."
+  when
+    the moon adds to the others is 1
+    the highest score of the others plus 26 is at least the score that ends the game
+  then value my moon at 0
+
+rule moon.ahead.late in score.moon weight 90
+  reason "I lead by ten points or more and the game is half over: I don't need a moon."
+  when
+    my score plus 10 is at most the lowest score of the others
+    the highest score of all is at least 50
+  then value my moon at 6
+
+rule moon.ahead in score.moon weight 85
+  reason "I lead by ten points or more: a moon matters less."
+  when
+    my score plus 10 is at most the lowest score of the others
+  then value my moon at 12
+
+rule moon.level in score.moon weight 80
+  reason "The leader and I are within ten points."
+  when
+    my score is below the lowest score of the others plus 10
+  then value my moon at 18
+
+rule moon.behind.late in score.moon weight 75
+  reason "I am ten points behind or more and the game is half over."
+  when
+    my score is below the lowest score of the others plus 20
+    the highest score of all is at least 50
+  then value my moon at 32
+
+rule moon.behind in score.moon weight 70
+  reason "I am ten points behind or more."
+  when
+    my score is below the lowest score of the others plus 20
+  then value my moon at 25
+
+rule moon.far.behind.late in score.moon weight 65
+  reason "I am twenty points behind or more and the game is half over: a moon is how I still win."
+  when
+    the highest score of all is at least 50
+  then value my moon at 35
+
+rule moon.far.behind in score.moon weight 60
+  reason "I am twenty points behind or more."
+  then value my moon at 27
+
+rule points.ahead in score.points weight 100
+  reason "I lead by ten points or more: whoever gets close is my rival, and the highest score brings the end nearer."
+  when
+    my score plus 10 is at most the lowest score of the others
+  then value their points at 0.5 and 0.25 and 0.5
+
+rule points.near.the.end in score.points weight 95
+  reason "The game may soon end: the leader's points are worth almost as much as mine."
+  when
+    the highest score of all is at least 75
+  then value their points at 0.9 and 0.2 and 0
+
+rule points.late in score.points weight 90
+  reason "The game is half over: it is the leader I have to catch or hold off."
+  when
+    the highest score of all is at least 50
+  then value their points at 0.75 and 0.2 and 0
+
+rule points.level in score.points weight 85
+  reason "It is early, and the leader and I are within ten points."
+  when
+    my score is below the lowest score of the others plus 10
+  then value their points at 0.25 and 0.2 and 0
+
+rule points.behind in score.points weight 80
+  reason "It is early, and I have a leader to catch."
+  then value their points at 0.5 and 0.2 and 0

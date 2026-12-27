@@ -4,6 +4,45 @@
 
 ## [Unreleased]
 
+### 2026-12-26
+
+- **Chimera v8: what a point and a moon are worth depends on the score** (Harley: "coming in 4th is not worse than coming
+  in 2nd"; `make_bot("chimera-v8")`, `chimera-v8.rules`), ready for Omnibus and Moon -26. Fourteen rules set three prices at
+  the start of each deal: my moon (0 to 45 points), and an opponent's point for the lowest, the next and the highest score;
+  an opponent's moon costs 16. The forecasts are compared at those prices in the play; the pass keeps v7's.
+  - *Where the prices come from:* read off the chance of finishing first at thousands of real scores, then rounded to a
+    table. Boldness about the moon alone, in the pass or the play, gained nothing in several trials.
+  - *Measured over v7, first places in 100, same deals and seats (95%):* +3.6 ± 1.2 with copies of the arena's bots (10,000
+    games, 46.5% against 42.9%; the table alone +1.8 ± 1.2). With the real Wren v6 and Ava v5, chance of first +0.25 ±
+    0.18 in 100 a hand (12,000 hands). Both with the look-ahead's correction below, which v7 at the arena doesn't have.
+  - *The look-ahead's correction* (`distinct` in `players/search.py`, shared with Heartthrob): with the card winning the
+    trick between two of mine, the two were taken for one card, and ducking was never compared with taking the trick. On top of the table,
+    +0.17 ± 0.07 in 100 a hand. Every Chimera built from now on has it, `chimera-v7` included.
+  - *In the January variants, over `chimera-v7-omnibus`* (1,200 games each, against two `network-2-omnibus` and `expert-v8`):
+    Omnibus +2.3 ± 2.8, Moon -26 +0.8 ± 3.2: no loss seen, no gain proven.
+  - *Arena program:* 14,998,255 bytes, plays whole games in 60 MiB; no forfeit in 12 games (24 seats) on the arena's
+    runner, at most 78% of the start-up allowance, 77% of a decision's and 80% of a deal's. `arena/check.py`: the same
+    cards as at home in Standard, Omnibus and Moon -26 to 50.
+
+- **Heartthrob v8 and v9: bolder when behind, and the look-ahead corrected** (Harley: "There is 1 winner and 3 losers";
+  `make_bot("network-2-bolder")`, `BolderSearch` in `players/rivals.py`). v8 was entered by Harley on 2026-12-25; v9 is v8
+  with the correction to `distinct` described under Chimera v8, built and not entered yet.
+  - *v8:* in a deal that begins with less than 22% chance of finishing first, a network trained for first place alone
+    (HeartsNet 5, run `f1`, now `data/RIVAL-FIRST`, 337 KB) passes, proposes the cards and plays our seat in the
+    play-outs, and another card needs to be better by 8% of that chance instead of by 0.02. Every other deal, and any
+    game where the jack of diamonds scores, is v7's.
+  - *Measured, first places in 100, same deals and seats (95%), with the real Wren v6 and Ava v5:* v8 over v7 +1.65 ± 1.48
+    (4,000 games); v9 over v8 +0.95 ± 0.65 (8,000 games).
+  - *At the arena* (2026-12-26, 08:00 local): v8 3rd, 2697 ± 52 after 2,812 games, no forfeit; at the same tables as v7
+    +1.1 ± 2.5.
+  - *More moons don't win more games.* SortaHearts, which leads the table, tries a moon in 7.6% of hands, v8 in 5.3%.
+    Passes that keep more high cards when behind took v8 to 8.1% of hands from behind, and its moons there from 4.0% to
+    5.2%: +0.06 ± 0.17 in 100 a hand (6,000 hands). Bolder still, -0.15 ± 0.23; imitating SortaHearts' pass, -0.38 ±
+    0.35. None is kept.
+  - *Arena programs:* v8 16,028,226 bytes, v9 16,028,731, within 16 MiB; no forfeit in 48 games each on the arena's
+    runner; at most 85% of a decision's allowance and 79% of a deal's for v8, 72% and 80% for v9. `arena/build.py` halves
+    the C stack to 8 MiB, to make room for the network in the 64 MiB.
+
 ### 2026-12-23
 
 - **Heartthrob v7: the look-ahead that knows its rivals** (Harley; `make_bot("network-2-rivals")`, `players/rivals.py`), entered

@@ -17,7 +17,7 @@ from ..cardlib import RuleError
 from ..expert import RULES_V2, Expert
 from ..expert.vocabulary import VOCABULARY
 from .costs import after_each_pass
-from .foresight import ForesightSearch, SteadySearch
+from .foresight import FIXED, ForesightSearch, Prices, SteadySearch
 from ..network import Network, shared_weights
 from ..search import distinct
 
@@ -38,6 +38,8 @@ RULES_CHIMERA_V6 = load_text(pkgutil.get_data(__package__, "chimera-v6.rules").d
                              failure=RuleError, path=HERE / "chimera-v6.rules")
 RULES_CHIMERA_V7 = load_text(pkgutil.get_data(__package__, "chimera-v7.rules").decode(), VOCABULARY, RULES_CHIMERA_V6,
                              failure=RuleError, path=HERE / "chimera-v7.rules")
+RULES_CHIMERA_V8 = load_text(pkgutil.get_data(__package__, "chimera-v8.rules").decode(), VOCABULARY, RULES_CHIMERA_V7,
+                             failure=RuleError, path=HERE / "chimera-v8.rules")
 
 
 def outlook_search(kind=BeliefSearch, first_trick=2):
@@ -61,6 +63,15 @@ class Chimera(Expert):
         self._outlook = None
         self._hands = None
         self.chosen = None
+
+    def _learn_variant(self, view):
+        """Chimera v8 also learns what a moon and the opponents' points are worth at this score, from its rules."""
+        super()._learn_variant(view)
+        if isinstance(self.search, ForesightSearch):
+            _, moon = self.session.first("score.moon", "MoonWorth") if self.rules.of("score.moon") else (None, None)
+            _, points = self.session.first("score.points", "PointsWorth") if self.rules.of("score.points") else (None, None)
+            self.search.prices = FIXED if moon is None or points is None else Prices(
+                moon[0], self.session.parameters["TheirMoonCosts"], 1, points)
 
     def pass_out(self, view, replaying=False):
         """The passing rules choose first.  Then the rules of class outlook.pass may prefer another pass, from what each

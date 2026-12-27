@@ -66,6 +66,24 @@ def test_cards_that_cannot_play_differently_are_tried_once():
     assert distinct(["H7", "H4"], view) == ["H7"]
 
 
+@pytest.mark.parametrize("trick, cards, kept", [
+    (["DK"], ["DQ", "DA"], ["DQ", "DA"]),              # duck under the king, or take the trick with the ace
+    (["DK"], ["DA", "DQ"], ["DA", "DQ"]),
+    (["D9", "DK", "D10"], ["DQ", "DA"], ["DQ", "DA"]),  # whoever played the winning card, and whatever came after it
+    (["DK", "SA"], ["DQ", "DA"], ["DQ", "DA"]),        # a higher card of another suit wins nothing
+    (["D9", "DK"], ["D8", "D10"], ["D8"]),             # the nine is beaten already: both cards duck
+    (["D9", "DK"], ["D8", "D10", "DA"], ["D8", "DA"]),
+    (["H9"], ["H8", "H10"], ["H8", "H10"]),
+    (["CK"], ["DQ", "DA"], ["DQ"]),                    # out of the suit led: neither can win, and the king is played
+    ([], ["DQ", "DA"], ["DQ"]),                        # leading, the king was played before
+])
+def test_a_card_that_ducks_and_one_that_takes_the_trick_are_both_tried(trick, cards, kept):
+    history = [] if "DK" in trick else [{"leader": 1, "cards": ["DK", "DJ", "D2", "D3"], "winner": 1}]
+    history = history or [{"leader": 1, "cards": ["DJ", "D7", "D2", "D3"], "winner": 1}]
+    view = {"hand": ["DQ", "DA", "D8", "D10", "H8", "H10"], "trick": {"leader": 1, "cards": trick}, "history": history}
+    assert distinct(cards, view) == kept
+
+
 def test_a_deal_that_ends_the_game_is_won_or_lost_outright():
     chance = WinChance()
     assert first_place_value([101, 80, 90, 95], 2, chance) == 1.0

@@ -121,3 +121,35 @@ def test_where_the_jack_scores_it_plays_as_the_program_without_rivals(native):
         return [e["card"] for e in game.events if e["type"] == "card"], players[0]
     (with_rivals, bot), (without, _) = cards("network-2-rivals"), cards("network-2-omnibus")
     assert with_rivals == without and bot.known is None and not bot.likely
+
+
+# ---- bolder when behind (BolderSearch)
+
+LOST, LEVEL = [90, 5, 60, 40], [0, 0, 0, 0]  # seat 1's chance of finishing first: next to none, and an even one
+
+
+def test_the_network_for_first_place_computes_the_same_in_c_and_in_python(native, monkeypatch, hnet):
+    fast = rivals.Contender(rivals.FIRST)
+    rng = random.Random(2)
+    asked = [({i: rng.choice([1, 1, 2, 3]) for i in rng.sample(range(fast.inputs), 50)}, sorted(rng.sample(range(52), 6)))
+             for _ in range(10)]
+    quick = [fast.scores(*a) for a in asked]
+    monkeypatch.setattr(rivals, "_hnet", None)
+    slow = rivals.Contender(rivals.FIRST)
+    assert quick == [slow.scores(*a) for a in asked]
+
+
+@pytest.mark.parametrize("scores,variant,bold", [
+    (LOST, None, True), (LEVEL, None, False), ([5, 90, 60, 40], None, False),
+    (LOST, {"moon": "adds", "jack": -10}, False)])
+def test_it_is_bolder_only_when_behind_and_where_the_jack_does_not_score(native, scores, variant, bold):
+    bot, view = make_bot("network-2-bolder"), {"seat": 1, "scores": scores}
+    if variant:
+        view["variant"] = variant
+    usual = bot.standard, bot.margin, bot.per_move, bot.per_deal
+    bot.choose_weights(view)
+    assert (bot.weights is rivals.shared_contender(rivals.FIRST)) == bold
+    assert ((bot.standard, bot.margin, bot.per_move, bot.per_deal) == usual) == (not bold)
+    bot.choose_weights({"seat": 1, "scores": LEVEL})
+    assert (bot.standard, bot.margin, bot.per_move, bot.per_deal) == usual
+    assert bot.networks()[0] is usual[0]
