@@ -19,7 +19,8 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   CHANGELOG, 2026-12-22) and `chimera-v8` (Chimera; CHANGELOG, 2026-12-26). All three play the variants.
 - **Graybeard v6 = `expert-v9`**, entered by Harley on 2026-12-27 (19:57 local) in place of `expert-v8`: `arena/out/expert-v9.wasm`,
   Expert v7/v8 with a table of fixed values playing the imagined deals and Chimera v8's score prices judging them; no
-  network. CHANGELOG 2026-12-27.
+  network. CHANGELOG 2026-12-27. The checkout's `expert-v9` also limits the search that forfeited 2 of 4,964 games
+  (CHANGELOG 2026-12-28): built, not entered.
 - **Heartthrob v9**, `arena/out/heartthrob-v9.wasm` (v8 with the corrected look-ahead). Harley uploads it.
 - **Memory is the tight limit:** Heartthrob's program needs about 62 of the arena's 64 MiB to start. Read the belief
   network first, and check a new program on the arena's runner (`arena/practice.py`), not only with `arena/check.py`,

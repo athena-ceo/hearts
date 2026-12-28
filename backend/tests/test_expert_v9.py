@@ -25,7 +25,7 @@ def test_v9_is_v7_with_the_card_table_and_the_prices():
     assert {r.name for r in RULES_V7.rules} < {r.name for r in RULES_V9.rules}
     assert new and all(name.startswith(("moon.", "points.")) for name in new)
     changed = {k: v for k, v in RULES_V9.parameters.items() if RULES_V7.parameters.get(k) != v}
-    assert changed == {"CardTable": 1, "TheirMoonCosts": 42, "GameEndWorth": 13}
+    assert changed == {"CardTable": 1, "TheirMoonCosts": 42, "GameEndWorth": 13, "MostPositions": 6000000}
 
 
 def asked(kind, scores, variant=None):
@@ -94,6 +94,24 @@ def test_without_the_table_the_play_outs_are_v7s(hrules):
     for request in positions(20, seed=5):
         hrules.costs(*request, None, 0, 1000, 0, 0, 0, -1, 1)  # leaves nothing behind
         assert hrules.costs(*request, None, 0, 1000, 0, 0, 0, -1, 0) == hrules.costs(*request)
+
+
+def test_costly_last_tricks_stop_the_imagined_deals(hrules, monkeypatch):
+    """Too many positions to search in the last tricks forfeited two arena games (2026-12-27): the deals played out by
+    then decide, the same in C and in Python."""
+    monkeypatch.setattr(playout, "_hrules", None)
+    cut = 0
+    for k, request in enumerate(positions(60, seed=8)):
+        whole = playout.costs(*request, by_table=1)
+        assert playout.costs(*request, by_table=1, most=10**9) == whole
+        for most in (1, 300, 3000):
+            some = playout.costs(*request, by_table=1, most=most)
+            assert some == hrules.costs(*request, None, 0, 1000, 0, 0, 0, -1, 1, None, most)
+            cut += some != whole
+        *before, deals, exact, seed, weights = request  # any number of deals, brought up to as many as asked
+        fewer = [playout.costs(*before, n, exact, seed, weights, by_table=1) for n in range(1, deals + 1)]
+        assert some in [[t * deals // n for t in totals] for n, totals in enumerate(fewer, 1)]
+    assert cut > 60
 
 
 def test_every_seat_plays_a_legal_card():

@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### 2026-12-28
+
+- **Graybeard v6 forfeited 2 of its first 4,964 arena games: the search of the last tricks now stops in time** (parameter
+  `MostPositions` in `expert-v9.rules`; built, not entered).
+  - *The cause*, found by replaying the hands (games 202477 and 203140, and v5's 189779): with five or six cards left, most
+    points still out and few suits to follow, searching the last four tricks exactly in all 200 imagined deals takes 9.6 to
+    11.1 million positions. The arena's allowance for one decision covers about 8.7 million.
+  - *The fix:* after 6 million positions no more deals are played out, and those done decide (about 110 and 125 of the 200 in
+    the hands that forfeited). Every other card is chosen as before: 300 hands out of 300 the same.
+  - *The January variants:* Omnibus goes over 4 million positions about 30 times as often as Standard (70 in 100,000 cards against
+    2), since the jack of diamonds leaves more to search. Without the limit the costliest card of 3,000 games took 8.4 million:
+    no forfeit, but no room left. With it, 3 to 4 cards in 100,000 are cut short. Moon -26 to 50 is no worse than Standard.
+  - *At the arena* (2026-12-28, 06:20 local): v6 is 7th at 2475 ± 43; +3.0 ± 2.1 first places in 100 over v5 at the same tables.
+
 ### 2026-12-27
 
 - **Expert v9, entered by Harley as Graybeard v6 (2026-12-27): fixed values estimated in advance, and no network** (Harley: "Maybe

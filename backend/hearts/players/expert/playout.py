@@ -164,16 +164,20 @@ class LastTricks:
         self.hands = hands
         self.jack = jack
         self.known = {}
+        self.searched = 0  # positions
 
     def tricks(self, left, leader, owner):
         if not points(left) and not (self.jack and left & JACK):
             return [(-26 if i == owner else 26) if owner < 4 else 0 for i in range(4)]
-        key = left, leader, owner
-        if key not in self.known:
-            self.known[key] = self.plays(left, leader, 0, 0, 0, 0, owner)
-        return list(self.known[key])
+        key = left | leader * 8 + owner << 52
+        slot = ((key * 0x9E3779B97F4A7C15 & MASK64 ^ key >> 21) * 0xBF58476D1CE4E5B9 & MASK64) >> 48
+        if self.known.get(slot, (None,))[0] != key:  # one position a slot, as in C, so that both search as many
+            cost = self.plays(left, leader, 0, 0, 0, 0, owner)
+            self.known[slot] = key, cost
+        return list(self.known[slot][1])
 
     def plays(self, left, leader, n, trick, top, winner, owner):
+        self.searched += 1
         if n == 4:
             p = points(trick)
             if p:
@@ -494,7 +498,7 @@ def priced(scores, got, prices):
 
 
 def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores=None, suspect=0,
-          chance=1000, aiming=0, variant=None, by_table=0, prices=None):
+          chance=1000, aiming=0, variant=None, by_table=0, prices=None, most=0):
     """For each of `cards`, what it costs me to the end of the deal, summed over the deals; None if no deal fits.
     `odds` is 3 x 52 numbers, 0 where an opponent cannot hold a card; `pinned` the cards surely theirs, which have no
     odds, and `need` how many others each holds.  With the four `scores`, the cost is the outcome by the score sheet.
@@ -502,11 +506,12 @@ def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, s
     the play-outs, spread evenly over them.  With `aiming`, I go for the moon in them myself.
     `variant`, in the arena's variants: (1 under Moon -26, what the jack of diamonds scores, the player who has taken it
     or -1).  `by_table`: every seat plays by the card table.  `prices`: the cost is `priced` by them, not by the score
-    sheet; the four scores are needed too."""
+    sheet; the four scores are needed too.  `most`: once the last tricks have taken that many positions to search,
+    no more deals are played out, and the sums are brought up to what as many as asked would give (0: no limit)."""
     moon_self, jack, holder = variant or (0, 0, -1)
     if _hrules:
         return _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores,
-                             suspect, chance, aiming, moon_self, jack, holder, by_table, prices)
+                             suspect, chance, aiming, moon_self, jack, holder, by_table, prices, most)
     unseen = [c for c in range(52) if any(odds[52 * o + c] > 0 for o in range(3))]
     rng = Random(seed)
     hands = next(filter(None, (first_deal(odds, need, unseen, rng) for _ in range(20))), None)
@@ -518,7 +523,7 @@ def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, s
         trick |= 1 << c
         if not i or (c // 13 == top // 13 and c > top):
             top, winner = c, leader + i & 3
-    total = [0] * len(cards)
+    total, searched = [0] * len(cards), 0
     for d in range(deals):
         swaps(odds, unseen, (3 if d else 12) * len(unseen), hands, rng)
         shooting = suspect if suspect and (d + 1) * chance // 1000 > d * chance // 1000 else 0
@@ -545,6 +550,9 @@ def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, s
                 total[i] += outcome(scores, got, moon_self)
             else:
                 total[i] += got[0] - taken[0]
+        searched += last.searched
+        if most and searched >= most:
+            return [t * deals // (d + 1) for t in total]
     return total
 
 
@@ -659,9 +667,10 @@ def cards_by_cost(me, table):
                 [INDEX[c] for c in cards], count, exact, seed, _whole(parameters, *WEIGHTS),
                 _scores(me.scores, parameters), *_suspect(me, parameters))
         variant, by_table, prices = _variant(me), int(parameters.get("CardTable", 0)), _prices(me, parameters)
-        total = costs(*args, 0, variant, by_table, prices)
+        most = int(parameters.get("MostPositions", 0))
+        total = costs(*args, 0, variant, by_table, prices, most)
         if plan and total:  # each card at the better of my two plans: keep my points down, or go for the moon
-            aimed = costs(*args, 1, variant, by_table, prices)
+            aimed = costs(*args, 1, variant, by_table, prices, most)
             total = [min(a, b) for a, b in zip(total, aimed)] if aimed else total
         return total
 

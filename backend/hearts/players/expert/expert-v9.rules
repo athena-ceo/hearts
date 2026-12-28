@@ -19,3 +19,7 @@
 parameter CardTable: plays out the cards by the card table (1) rather than by the plain rules (0) = 1
 parameter TheirMoonCosts: what an opponent's moon costs me during the play = 42
 parameter GameEndWorth: what ending the game in first place is worth, in points of mine, and what ending it otherwise costs = 13
+
+# At the arena a program that thinks too long about one card forfeits the game.  Now and then the last tricks are so open that
+# searching them in all the imagined deals would take that long: the deals done by then decide.
+parameter MostPositions: the positions searched in the last tricks for one card before no more deals are played out (0: no limit) = 6000000

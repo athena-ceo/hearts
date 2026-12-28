@@ -7,7 +7,7 @@
  *
  *   costs = _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, weights)
  *                         and, if need be: scores, suspect, chance, aiming, moon_self, jack, holder,
- *                         by_table, prices
+ *                         by_table, prices, most
  *   cards = _hrules.best_pass(mine, places, stages, seed, weights)
  *
  * A card is its index in hearts.cards.DECK: suit * 13 + rank, suits C D H S, ranks 2 to A; a set of cards is a 64-bit
@@ -107,10 +107,12 @@ typedef struct {
 #define KNOWN (1 << 16)
 static Known known[KNOWN];
 static int stamp;
+static long searched; /* positions, in this call of costs */
 
 static void tricks(Cards left, int leader, int owner, int *cost);
 
 static void plays(Cards left, int leader, int n, Cards trick, int top, int winner, int owner, int *cost) {
+    searched++;
     if (n == 4) {
         int p = points(trick);
         if (p) owner = owner == NOBODY || owner == winner ? winner : SPLIT;
@@ -397,10 +399,11 @@ static PyObject *costs(PyObject *self, PyObject *args) {
     unsigned long long mine, seed, pinned[3];
     PyObject *chances, *table_, *taken_, *cards_, *weights_, *scores_ = NULL, *prices_ = NULL;
     int need[3], table[4], taken[4], cards[13], leader, deals, exact;
+    long most = 0;
     suspect = shooter = aiming = moon_self = jack = by_table = 0, chance = 1000, holder = -1;
-    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|OiiiiiiiO", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
+    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|OiiiiiiiOl", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
                           &pinned[1], &pinned[2], &table_, &leader, &taken_, &cards_, &deals, &exact, &seed, &weights_,
-                          &scores_, &suspect, &chance, &aiming, &moon_self, &jack, &holder, &by_table, &prices_))
+                          &scores_, &suspect, &chance, &aiming, &moon_self, &jack, &holder, &by_table, &prices_, &most))
         return NULL;
     if (suspect < 0 || suspect > 3) suspect = 0;
     int laid = ints(table_, table, 3), count = ints(cards_, cards, 13);
@@ -441,6 +444,8 @@ static PyObject *costs(PyObject *self, PyObject *args) {
     }
     long total[13] = {0};
     const int has_it = holder;
+    int played = 0;
+    searched = 0;
     for (int d = 0; d < deals; d++) {
         swaps(unseen, n, (d ? 3 : 12) * n, hands);
         shooter = suspect && (d + 1) * chance / 1000 > d * chance / 1000 ? suspect : 0; /* spread over the deals */
@@ -460,6 +465,12 @@ static PyObject *costs(PyObject *self, PyObject *args) {
             if (jack && holder >= 0) rest[holder] += jack;
             total[i] += use_sheet ? outcome(rest) : rest[0] - taken[0];
         }
+        played++;
+        if (most && searched >= most) break; /* the positions are costly: these deals stand for all of them */
+    }
+    for (int i = 0; i < count && played && played < deals; i++) { /* rounded down, below zero too */
+        long all = total[i] * deals;
+        total[i] = all / played - (all % played < 0);
     }
     PyObject *out = PyList_New(count);
     for (int i = 0; out && i < count; i++) PyList_SET_ITEM(out, i, PyLong_FromLong(total[i]));
