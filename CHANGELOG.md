@@ -4,6 +4,35 @@
 
 ## [Unreleased]
 
+### 2026-12-27
+
+- **Expert v9, entered by Harley as Graybeard v6 (2026-12-27): fixed values estimated in advance, and no network** (Harley: "Maybe
+  estimating fixed values in a purely symbolic way"; `make_bot("expert-v9")`, `expert-v9.rules`), ready for Omnibus and
+  Moon -26. Two things change in Graybeard v5's look-ahead (`expert-v7`, `expert-v8` with the Omnibus rules):
+  - *The card table* (parameter `CardTable`, `data/CARDTABLE.json`): in the imagined deals every seat plays the card whose
+    whole numbers add up to the most, instead of following the ten plain rules. The numbers go with simple facts about a card
+    (cards out above and below it, length of its suit, where the queen is, who has the points) and were estimated from
+    the cards strong bots played at the arena (`arena/card_table.py`). On cards it wasn't estimated from, it finds the real
+    one in 56% of leads, 75% of follows and 62% of throws; the plain rules in 46%, 65% and 62%.
+  - *Prices that follow the score:* Chimera v8's fourteen rules, moved from `chimera-v8.rules` to
+    `expert/score-prices.rules` so that both players read the same ones. An opponent's moon costs 42 here and 16 in
+    Chimera: 42, 26 and 16 are level within 0.1 in 100 a hand (20,000 hands).
+  - The pass keeps the plain rules and the score sheet; Moon -26 keeps the score sheet; Omnibus plays as `expert-v8`.
+  - *Measured over v5, same deals and seats (95%), with copies of the arena's bots:* chance of first +0.44 ± 0.21 in 100
+    a hand (20,000 new hands). Whole games, first places in 100: +5.5 ± 1.4 (6,000 games, 21.7% to 27.2%), and +4.3 ±
+    1.7 at a weaker mixed table (4,000 games). The prices are +1.1 ± 0.8 of it over the table alone (18,000 games). With the
+    real Wren v6 and Ava v5, chance of first +0.20 ± 0.26 in 100 a hand (12,000 hands): no loss seen, no gain
+    proven.
+  - *Tried and left out:* the table in the pass, or for our seat alone; Chimera's or HeartsNet 2's pass; a margin before changing
+    the rules' card; the prices in the pass.
+  - *Arena program:* 8,442,819 bytes. No forfeit in 12 games (24 seats) on the arena's runner, at most 80% of the start-up allowance,
+    42% of a decision's and 32% of a deal's. Plays whole games in 60 MiB. `arena/check.py`: the same cards as at home in
+    Standard, Omnibus and Moon -26 to 50.
+
+- **Why Graybeard fell** (2442 on 2026-12-27): not Chimera. In 85,493 arena games with one of our bots, none has two of
+  them. v5 wins about as often as v4 did at tables of the same strength (22.4% against 22.7% with one strong opponent,
+  15.9% against 19.0% with two), and plays Standard exactly as v4: mostly the ordinary swings of a rating.
+
 ### 2026-12-26
 
 - **Chimera v8: what a point and a moon are worth depends on the score** (Harley: "coming in 4th is not worse than coming

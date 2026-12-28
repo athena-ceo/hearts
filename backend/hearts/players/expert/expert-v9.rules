@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Expert v9 (Harley, 2026-12-27: "estimating fixed values in a purely symbolic way"): Expert v7, whose imagined players
+# choose their cards by a table of fixed values instead of the ten plain rules.  No neural network takes part.
+#
+# When it plays out a card, it has to guess what the others will play.  The plain rules guessed the strong bots' real
+# card in under half of their leads.  The table (data/CARDTABLE.json) gives a whole number to each simple fact about a
+# card: how many cards out are above and below it, how long its suit is, where the queen is, who has the points so far.
+# A seat plays the card whose numbers add up to the most.  They were estimated in advance from the cards the arena's
+# bots played (arena/card_table.py).
+#
+# The pass keeps the plain rules: played out by the table, it went for more moons and gained nothing.  Where the jack of
+# diamonds scores, the plain rules play too.
+#
+# Each deal played out is then judged as Chimera v8 judges its own: by what a moon and the opponents' points are worth at
+# this score (score-prices.rules), and no longer by the score sheet.  The pass and the arena's variants keep the score
+# sheet.  This file holds only what v9 changes in v7, beside those prices.
+
+parameter CardTable: plays out the cards by the card table (1) rather than by the plain rules (0) = 1
+parameter TheirMoonCosts: what an opponent's moon costs me during the play = 42
+parameter GameEndWorth: what ending the game in first place is worth, in points of mine, and what ending it otherwise costs = 13

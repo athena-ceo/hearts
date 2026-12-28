@@ -127,6 +127,16 @@ class Expert(Player):
         if self.variant and self.variant["moon"] == "1986" and "MoonAddsToOthers" in self.rules.parameters:
             changed = {"MoonAddsToOthers": 0}
         self.session.parameters = {**self.rules.parameters, **changed} if changed else self.rules.parameters
+        self.prices = self.score_prices()
+
+    def score_prices(self):
+        """What a moon of mine is worth at this score, what an opponent's costs me, and what the opponents' points are
+        worth from the lowest score to the highest, in points of mine; None if no rules set them (score-prices.rules)."""
+        if not self.rules.of("score.moon") or not self.rules.of("score.points"):
+            return None
+        _, moon = self.session.first("score.moon", "MoonWorth")
+        _, points = self.session.first("score.points", "PointsWorth")
+        return None if moon is None or points is None else (moon[0], self.session.parameters["TheirMoonCosts"], points)
 
     def pass_out(self, view, replaying=False):
         """EP.PassOut.  Medley sends this on a deal with no pass too, and that is when the strategy is chosen.

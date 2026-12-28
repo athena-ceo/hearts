@@ -357,7 +357,7 @@ v.term("the card that shoots the moon most often", "card",
 v.term("the card that costs me the least", "card", lambda me: min(me.outlook(), key=lambda c: me.outlook()[c].cost))
 v.term("how often {card} ends the game in first place", "number", lambda me, card: 100 * me.outlook()[card].ending)
 
-# What those forecasts are worth at this score (chimera-v8.rules), in points of mine.
+# What those forecasts are worth at this score (score-prices.rules), in points of mine.
 v.action("value my moon at {number}", lambda me, worth: (float(worth),), goal="MoonWorth")  # (0,): a rule that answers 0 has fired
 v.action("value their points at {number} and {number} and {number}",
          lambda me, lowest, middle, highest: (float(lowest), float(middle), float(highest)), goal="PointsWorth")

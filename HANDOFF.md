@@ -15,9 +15,12 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   the rules by `key=value`. From **February 1** INIT no longer says `std-1`, and programs built before 2026-12-22 (but for
   Chimera v5 and later) stop with an error on it: Heartthrob and Graybeard must be replaced by then. A bot needs every
   variant to be in the arena's global ranking.
-- **Uploaded** (the arena's hashes checked 2026-12-27): `network-2-bolder` (Heartthrob v8), `expert-v8` (Graybeard;
+- **Uploaded** (the arena's hashes checked 2026-12-27): `network-2-bolder` (Heartthrob v8), `expert-v8` (Graybeard v5;
   CHANGELOG, 2026-12-22) and `chimera-v8` (Chimera; CHANGELOG, 2026-12-26). All three play the variants.
-- **Built, not uploaded:** Heartthrob v9, `arena/out/heartthrob-v9.wasm` (v8 with the corrected look-ahead). Harley uploads it.
+- **Graybeard v6 = `expert-v9`**, entered by Harley on 2026-12-27 (19:57 local) in place of `expert-v8`: `arena/out/expert-v9.wasm`,
+  Expert v7/v8 with a table of fixed values playing the imagined deals and Chimera v8's score prices judging them; no
+  network. CHANGELOG 2026-12-27.
+- **Heartthrob v9**, `arena/out/heartthrob-v9.wasm` (v8 with the corrected look-ahead). Harley uploads it.
 - **Memory is the tight limit:** Heartthrob's program needs about 62 of the arena's 64 MiB to start. Read the belief
   network first, and check a new program on the arena's runner (`arena/practice.py`), not only with `arena/check.py`,
   which sets no limit.

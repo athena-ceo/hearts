@@ -21,6 +21,7 @@ There is no second copy of any player.
 | `check.py` | The built programs choose the house players' cards, card for card (needs Docker). |
 | `practice.py` | Practice games through the arena's own runner, against each other and the house bots. |
 | `collect.py` | Collects the arena's public game records into `arena/data/` (not in git): our bots' games, and with `--all` the others'. |
+| `card_table.py`, `card_table.c` | Estimates Expert v9's card table from the cards strong bots played there (needs `collect.py --all`'s games). |
 | `study.py` | Where one of our bots loses there: its arena hands replayed through our own copy, rule by rule. |
 | `report.py` | How our bots do there: first places, where their points come from, moons, game ends, each opponent. |
 | `backend/hearts/arena_record.py` | Reads a game record in our own terms, each trick and score checked against the arena's. |

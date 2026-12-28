@@ -18,6 +18,11 @@ Expert v4 (expert-v4.rules, ScoreSheet) passes the four scores before the deal: 
 from my chance of finishing first, in thousandths, read from the score sheet (data/SCORESHEET.json, counted by
 arena/score_sheet.py from arena games), and no longer my points.
 
+Expert v9 (expert-v9.rules, CardTable) plays out the cards by a table instead of the plain rules: whole numbers estimated
+in advance from the cards the arena's bots played (data/CARDTABLE.json, arena/card_table.py), added up for each card a seat
+could play.  The pass keeps the plain rules.  It also compares the deals it plays out at prices that depend on the score
+(score-prices.rules, `priced`) instead of the score sheet, except for the pass and in the variants.
+
 This is the plain Python twin of arena/hrules.c, which our arena programs use and which is much faster: same random
 numbers, same results.  A card here is its index in hearts.cards.DECK, a set of cards a 52-bit mask, and players are
 counted from the seat deciding: 0 is it, 1 its left, 2 across, 3 its right.
@@ -37,6 +42,47 @@ except ImportError:
 SHEET = json.loads(pkgutil.get_data("hearts.players", "data/SCORESHEET.json"))["rows"]
 if _hrules:
     _hrules.set_sheet(SHEET)
+
+# The card table's parts, in the order of its cells: what each is read by, where it starts and its size.
+PARTS = (("lead: suit, cards out above, cards out below", 0, 90),
+         ("lead: suit, length, lower cards of mine, any higher", 90, 144),
+         ("lead: suit, stage of the deal, cards out below", 234, 72),
+         ("lead: who has the points, suit, cards out above", 306, 63),
+         ("lead: the queen, suit, length", 369, 54),
+         ("lead of a spade: the queen, rank", 423, 39),
+         ("lead of a suit nobody else has: suit, who has the points", 462, 21),
+         ("lead: the queen, stage, suit, cards out above", 483, 108),
+         ("follow: over or under, place in the trick, its points, suit", 600, 72),
+         ("follow: who has the points, over or under, any point in the trick, is that player winning it", 672, 56),
+         ("follow: over or under, suit, cards out above, cards out below", 728, 180),
+         ("follow: over or under, how many of mine are lower and higher there, last to play, suit", 908, 192),
+         ("follow: over or under, how many of mine duck, points in the trick, stage", 1100, 96),
+         ("follow in spades: the queen, rank, over or under, last to play", 1196, 156),
+         ("follow: over or under, stage, suit, length", 1352, 144),
+         ("follow: over or under, last to play, the queen, any point in the trick", 1496, 24),
+         ("throw: kind of card, the queen, who has the points", 1600, 105),
+         ("throw: suit, cards out above, cards out below", 1705, 90),
+         ("throw: suit, length, lower cards of mine, any higher", 1795, 144),
+         ("throw: suit, stage, rank", 1939, 156),
+         ("throw: is the player with the points winning, who has them, queen, heart or neither", 2095, 42),
+         ("throw: points in the trick, kind of card, place in the trick", 2137, 60),
+         ("throw: the queen, suit, cards out below", 2197, 54))
+CELLS = 2600
+
+
+def _card_table():
+    parts = json.loads(pkgutil.get_data("hearts.players", "data/CARDTABLE.json"))["parts"]
+    table = [0] * CELLS
+    for name, start, size in PARTS:
+        if len(parts[name]) != size:
+            raise ValueError(f"the card table's part {name!r} should have {size} numbers")
+        table[start:start + size] = parts[name]
+    return table
+
+
+CARD_TABLE = _card_table()
+if _hrules:
+    _hrules.set_card_table(CARD_TABLE)
 
 # The plain rules' weights, in the order the C reads them: the parameters of expert-v3.rules.
 WEIGHTS = ("PlainLowerOut", "PlainHigherOut", "PlainLength", "PlainSureWinner", "PlainNobodyElse", "PlainHunt",
@@ -245,10 +291,71 @@ def shoot(hand, left, n, top):
     return lowest(safe or hand)
 
 
-def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming=0, jack=0):
+def cells(hand, player, left, trick, n, top, winner, taken):
+    """{legal card: the cells of the card table it reads}."""
+    s = lambda b, a: min(a, b)  # noqa: E731
+    owner = owner_of(taken)
+    has = taken[owner] if owner < 4 else 0
+    moon = (0 if owner == NOBODY else 1 if owner == SPLIT else (2 if has < 10 else 3) if owner == player
+            else 4 if has < 6 else 5 if has < 14 else 6)
+    queen = 1 if hand >> QUEEN & 1 else 2 if (left | trick) >> QUEEN & 1 else 0
+    stage = s(3, (hand.bit_count() - 1) // 3)
+    p = points(trick)
+    worth = 0 if not p else 1 if p < 4 else 2 if p < 13 else 3
+    follow = n and hand & SUIT[top // 13]
+    legal = (follow or hand) if n else (hand & ~HEARTS or hand) if not HEARTS & ~left else hand
+    out = {}
+    for c in cards_in(legal):
+        k, r = (0, 0, 1, 2)[c // 13], c % 13
+        of, others = hand & SUIT[c // 13], left & ~hand & SUIT[c // 13]
+        up, down = s(4, (others & above(c)).bit_count()), s(5, (others & below(c)).bit_count())
+        length = s(6, of.bit_count()) - 1
+        shape = (k * 6 + length) * 8 + s(3, (of & below(c)).bit_count()) * 2 + (1 if of & above(c) else 0)
+        few = 0 if not up else 1 if up < 3 else 2
+        if not n:
+            x = [k * 30 + up * 6 + down, 90 + shape, 234 + (k * 4 + stage) * 6 + down, 306 + (moon * 3 + k) * 3 + few,
+                 369 + (queen * 3 + k) * 6 + length, 483 + ((queen * 4 + stage) * 3 + k) * 3 + few]
+            if k == 2:
+                x.append(423 + queen * 13 + r)
+            if not others:
+                x.append(462 + k * 7 + moon)
+        elif follow:
+            over, last, any_ = int(c > top), int(n == 3), int(p > 0)
+            side = of & (above(top) if over else below(top))
+            under = s(3, (of & below(top)).bit_count())
+            x = [600 + ((over * 3 + n - 1) * 4 + worth) * 3 + k,
+                 672 + ((moon * 2 + over) * 2 + any_) * 2 + (winner == owner),
+                 728 + ((over * 3 + k) * 5 + up) * 6 + down,
+                 908 + (((over * 4 + s(3, (side & below(c)).bit_count())) * 4 + s(3, (side & above(c)).bit_count())) * 2
+                        + last) * 3 + k,
+                 1100 + ((over * 4 + under) * 3 + (0 if not worth else 1 if worth < 3 else 2)) * 4 + stage,
+                 1352 + ((over * 4 + stage) * 3 + k) * 6 + length,
+                 1496 + ((over * 2 + last) * 3 + queen) * 2 + any_]
+            if k == 2:
+                x.append(1196 + ((queen * 13 + r) * 2 + over) * 2 + last)
+        else:
+            kind = 0 if c == QUEEN else 1 if k == 1 else 2 if c > QUEEN else 3 if k == 2 else 4
+            x = [1600 + (kind * 3 + queen) * 7 + moon, 1705 + (k * 5 + up) * 6 + down, 1795 + shape,
+                 1939 + (k * 4 + stage) * 13 + r, 2095 + ((winner == owner) * 7 + moon) * 3 + min(kind, 2),
+                 2137 + (worth * 5 + kind) * 3 + n - 1, 2197 + (queen * 3 + k) * 6 + down]
+        out[c] = x
+    return out
+
+
+def from_table(hand, player, left, trick, n, top, winner, taken):
+    """The card a seat plays by the card table: the one whose cells add up to the most, the lowest in the deck among
+    equals."""
+    read = cells(hand, player, left, trick, n, top, winner, taken)
+    return max(read, key=lambda c: (sum(CARD_TABLE[i] for i in read[c]), -c))
+
+
+def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming=0, jack=0, by_table=0):
     """The card a seat plays by the plain rules; the opponent suspected of shooting, and I when `aiming`, go for the moon
     while they may.  Where the jack of diamonds scores (`jack`), a player takes it when the trick is worth it, the last
-    to play wins its own trick with it, and nobody plays it otherwise unless they must."""
+    to play wins its own trick with it, and nobody plays it otherwise unless they must.  `by_table`: by the card table
+    instead, but where the jack of diamonds scores."""
+    if by_table and not jack:
+        return from_table(hand, player, left, trick, n, top, winner, taken)
     owner = owner_of(taken)
     if ((suspect and player == suspect) or (aiming and not player)) and owner in (NOBODY, player):
         return shoot(hand, left, n, top)
@@ -284,12 +391,13 @@ def plain(hand, player, left, trick, n, top, winner, taken, w, suspect=0, aiming
     return high(hand & HEARTS) if hand & HEARTS else highest(hand)
 
 
-def finish(hands, left, trick, n, top, winner, leader, taken, w, suspect=0, aiming=0, jack=0):
+def finish(hands, left, trick, n, top, winner, leader, taken, w, suspect=0, aiming=0, jack=0, by_table=0):
     """The trick played on from n cards by the plain rules: the cards left, the winner, and whether the jack of diamonds
     was in it.  `taken` gets its points."""
     for n in range(n, 4):
         player = leader + n & 3
-        c = plain(hands[player] & left, player, left, trick, n, top, winner, taken, w, suspect, aiming, jack)
+        c = plain(hands[player] & left, player, left, trick, n, top, winner, taken, w, suspect, aiming, jack,
+                  by_table)
         left &= ~(1 << c)
         trick |= 1 << c
         if not n or (c // 13 == top // 13 and c > top):
@@ -370,19 +478,35 @@ def outcome(scores, got, moon_self=0):
     return 1000 - SHEET[i][min(25, max(0, *t) // 5)]
 
 
+def priced(scores, got, prices):
+    """What a deal ending with these costs is worth less of, in hundredths of a point of mine: my points, less what the
+    opponents' are worth to me; for a moon, its own price instead; and what ending the game first or not is worth.
+    `prices`, in hundredths: my moon, an opponent's moon, the end of the game, and a point of each opponent from my left."""
+    moon, their_moon, ending, *theirs = prices
+    t = [s + g for s, g in zip(scores, got)]
+    low = min(t)
+    cost = 0
+    if max(t) >= 100 and t.count(low) == 1:
+        cost = -ending if t[0] == low else ending
+    if sum(got) > 40:
+        return cost + their_moon if got[0] else cost - moon
+    return cost + 100 * got[0] - sum(p * g for p, g in zip(theirs, got[1:]))
+
+
 def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores=None, suspect=0,
-          chance=1000, aiming=0, variant=None):
+          chance=1000, aiming=0, variant=None, by_table=0, prices=None):
     """For each of `cards`, what it costs me to the end of the deal, summed over the deals; None if no deal fits.
     `odds` is 3 x 52 numbers, 0 where an opponent cannot hold a card; `pinned` the cards surely theirs, which have no
     odds, and `need` how many others each holds.  With the four `scores`, the cost is the outcome by the score sheet.
     `suspect`, 1 to 3, is the opponent the rules suspect of shooting, who goes for the moon in `chance` thousandths of
     the play-outs, spread evenly over them.  With `aiming`, I go for the moon in them myself.
     `variant`, in the arena's variants: (1 under Moon -26, what the jack of diamonds scores, the player who has taken it
-    or -1)."""
+    or -1).  `by_table`: every seat plays by the card table.  `prices`: the cost is `priced` by them, not by the score
+    sheet; the four scores are needed too."""
     moon_self, jack, holder = variant or (0, 0, -1)
     if _hrules:
         return _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, w, scores,
-                             suspect, chance, aiming, moon_self, jack, holder)
+                             suspect, chance, aiming, moon_self, jack, holder, by_table, prices)
     unseen = [c for c in range(52) if any(odds[52 * o + c] > 0 for o in range(3))]
     rng = Random(seed)
     hands = next(filter(None, (first_deal(odds, need, unseen, rng) for _ in range(20))), None)
@@ -405,15 +529,19 @@ def costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, s
             so_far = list(taken)
             left = (four[0] | four[1] | four[2] | four[3]) & ~(1 << c)
             left, ahead, jacked = finish(four, left, trick | 1 << c, laid + 1, c if takes else top,
-                                         0 if takes else winner, leader, so_far, w, shooting, aiming, jack)
+                                         0 if takes else winner, leader, so_far, w, shooting, aiming, jack,
+                                         by_table)
             has_it = ahead if jacked else holder
             while (points(left) or (jack and left & JACK)) and left.bit_count() // 4 > exact:
-                left, ahead, jacked = finish(four, left, 0, 0, 0, 0, ahead, so_far, w, shooting, aiming, jack)
+                left, ahead, jacked = finish(four, left, 0, 0, 0, 0, ahead, so_far, w, shooting, aiming, jack,
+                                             by_table)
                 has_it = ahead if jacked else has_it
             got = [a + b for a, b in zip(so_far, last.tricks(left, ahead, owner_of(so_far)))]
             if jack and has_it >= 0:
                 got[has_it] += jack
-            if scores:
+            if prices:
+                total[i] += priced(scores, got, prices)
+            elif scores:
                 total[i] += outcome(scores, got, moon_self)
             else:
                 total[i] += got[0] - taken[0]
@@ -530,10 +658,10 @@ def cards_by_cost(me, table):
                 (me.current_trick.leader - me.seat) % 4, [points_[w] for w in ("My", "Left", "Across", "Right")],
                 [INDEX[c] for c in cards], count, exact, seed, _whole(parameters, *WEIGHTS),
                 _scores(me.scores, parameters), *_suspect(me, parameters))
-        variant = _variant(me)
-        total = costs(*args, 0, variant)
+        variant, by_table, prices = _variant(me), int(parameters.get("CardTable", 0)), _prices(me, parameters)
+        total = costs(*args, 0, variant, by_table, prices)
         if plan and total:  # each card at the better of my two plans: keep my points down, or go for the moon
-            aimed = costs(*args, 1, variant)
+            aimed = costs(*args, 1, variant, by_table, prices)
             total = [min(a, b) for a, b in zip(total, aimed)] if aimed else total
         return total
 
@@ -592,6 +720,17 @@ def _variant(me):
         return None
     taken = me.jack_taker is not None
     return int(me.variant["moon"] == "1986"), me.variant["jack"], (me.jack_taker - me.seat) % 4 if taken else -1
+
+
+def _prices(me, parameters):
+    """The prices of this deal as `priced` takes them, or None: the rules set none, or the game is one of the arena's
+    variants, where the score sheet judges as before."""
+    if not me.prices or any((_variant(me) or (0, 0))[:2]):
+        return None
+    moon, their_moon, points_ = me.prices
+    places = ("Left", "Across", "Right")
+    worth = dict(zip(sorted(places, key=lambda w: me.scores[w]), points_))
+    return [round(100 * p) for p in (moon, their_moon, parameters["GameEndWorth"], *(worth[w] for w in places))]
 
 
 def _scores(by_place, parameters):

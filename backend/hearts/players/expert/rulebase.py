@@ -38,6 +38,17 @@ RULES_V7 = load_text(pkgutil.get_data(__package__, "expert-v7.rules").decode(), 
                      path=HERE / "expert-v7.rules")
 
 
+def with_score_prices(rules):
+    """These rules with the ones that say what a moon and the opponents' points are worth at each score."""
+    return load_text(pkgutil.get_data(__package__, "score-prices.rules").decode(), VOCABULARY, rules, failure=RuleError,
+                     path=HERE / "score-prices.rules")
+
+
+# Expert v9 (Harley, 2026-12-27): v7 imagining the others' cards by a table of fixed values, and judging each deal by
+# prices that depend on the score.  (Expert v8 is v7 with the rules for Omnibus.)
+RULES_V9 = load_text(pkgutil.get_data(__package__, "expert-v9.rules").decode(), VOCABULARY, with_score_prices(RULES_V7),
+                     failure=RuleError, path=HERE / "expert-v9.rules")
+
 
 def with_omnibus(rules, path=None):
     """These rules with the ones for the jack of diamonds (omnibus.rules, or a file), for games where it scores -10."""
@@ -69,5 +80,5 @@ def variant(name_or_path):
     return load(path, VOCABULARY, RULES_1986)
 
 
-__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant",
-           "with_omnibus"]
+__all__ = ["POOR_SPADES", "RULES_1986", "RULES_V2", "RULES_V3", "RULES_V4", "RULES_V5", "RULES_V6", "RULES_V7", "RULES_V9", "STRATEGIES", "VOCABULARY", "WEAKEST_SUIT", "variant",
+           "with_omnibus", "with_score_prices"]

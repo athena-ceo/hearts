@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Athena Decision Systems SAS.
 #
-# Chimera v8 (2026-12-26): what things are worth depends on the score.  Only first place counts at the arena, so fourth
-# is no worse than second (Harley, 2026-12-25).  Up to v7 a point, a moon and an opponent's point had one price each,
-# whatever the score.  Here two classes of rules set them at the start of each deal, and the forecasts are compared at
-# those prices when a card is played.  The pass keeps v7's prices: other prices there gained nothing.
+# What things are worth depends on the score (Chimera v8, 2026-12-26; Expert v9 reads the same rules).  Only first place
+# counts at the arena, so fourth is no worse than second (Harley, 2026-12-25).  Up to Chimera v7 a point, a moon and an
+# opponent's point had one price each, whatever the score.  Here two classes of rules set them at the start of each deal,
+# and what the look-ahead sees is compared at those prices when a card is played.  The pass keeps the prices it had:
+# other prices there gained nothing.
 #
 # A price is in points of mine: a moon at 27 is worth taking 27 points for.  The lines and the figures were read off the
 # chance of finishing first at thousands of real scores, then rounded.

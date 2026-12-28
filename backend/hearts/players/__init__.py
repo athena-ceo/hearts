@@ -5,7 +5,7 @@ from .belief import BeliefSearch, shared_belief
 from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES_CHIMERA_V4, RULES_CHIMERA_V5, RULES_CHIMERA_V6, RULES_CHIMERA_V7, RULES_CHIMERA_V8, Chimera, ForesightSearch, SteadySearch, outlook_search
 from .clown import Clown
 from .conservative import Conservative
-from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, Expert, with_omnibus
+from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, RULES_V9, Expert, with_omnibus
 from .rivals import BolderSearch, RivalSearch
 from .network import Network, shared_weights
 from .search import Search
@@ -45,6 +45,7 @@ EXPERIMENTS = {"chimera-v0": lambda name: Chimera(name or "Chimera v0"),
                "expert-v6": lambda name: Expert(name or "Expert v6", rules=RULES_V6),
                "expert-v7": lambda name: Expert(name or "Expert v7", rules=RULES_V7),
                "expert-v8": lambda name: Expert(name or "Expert v8", rules=RULES_V7, omnibus=with_omnibus(RULES_V7)),
+               "expert-v9": lambda name: Expert(name or "Expert v9", rules=RULES_V9, omnibus=with_omnibus(RULES_V9)),
                "network-2": lambda name: Network(name or "HeartsNet 2", weights=shared_weights("HEARTSNET-2")),
                "network-2-search": lambda name: Search(name or "HeartsNet 2, looking ahead",
                                                        weights=shared_weights("HEARTSNET-2")),

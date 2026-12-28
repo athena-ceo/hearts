@@ -6,7 +6,8 @@
  * whose weights come from expert-v3.rules, and the last tricks are searched exactly.
  *
  *   costs = _hrules.costs(mine, odds, need, pinned, table, leader, taken, cards, deals, exact, seed, weights)
- *                         and, if need be: scores, suspect, chance, aiming, moon_self, jack, holder
+ *                         and, if need be: scores, suspect, chance, aiming, moon_self, jack, holder,
+ *                         by_table, prices
  *   cards = _hrules.best_pass(mine, places, stages, seed, weights)
  *
  * A card is its index in hearts.cards.DECK: suit * 13 + rank, suits C D H S, ranks 2 to A; a set of cards is a 64-bit
@@ -44,7 +45,12 @@ static int sheet[41][26], scores[4], use_sheet;
    diamonds scores (0: Standard), and who has taken it, 0 to 3 or -1. */
 static int moon_self, jack, holder;
 
-/* What a deal ending with these costs (a moon: 0 for the shooter, 26 for the others) takes from my first place. */
+/* Expert v9's prices (playout.py's priced), in hundredths of a point of mine: my moon, an opponent's moon, the end of the
+ * game, and a point of each opponent. */
+static int prices[6], use_prices;
+
+/* What a deal ending with these costs (a moon: 0 for the shooter, 26 for the others) takes from my first place, or is
+ * worth less of at the prices. */
 static long outcome(const int *got) {
     int t[4], low = 1 << 30, others = 1 << 30, top = 0, lows = 0;
     int less = moon_self && got[0] + got[1] + got[2] + got[3] > 40 ? 26 : 0;
@@ -55,7 +61,13 @@ static long outcome(const int *got) {
         else if (t[i] == low) lows++;
         if (i && t[i] < others) others = t[i];
     }
-    if (top >= 100 && lows == 1) return t[0] == low ? 0 : 1000;
+    int over = top >= 100 && lows == 1;
+    if (use_prices) {
+        long cost = !over ? 0 : t[0] == low ? -prices[2] : prices[2];
+        if (got[0] + got[1] + got[2] + got[3] > 40) return got[0] ? cost + prices[1] : cost - prices[0];
+        return cost + 100L * got[0] - (long)prices[3] * got[1] - (long)prices[4] * got[2] - (long)prices[5] * got[3];
+    }
+    if (over) return t[0] == low ? 0 : 1000;
     int d = t[0] - others, i = d < -100 ? 0 : (d + 102) / 5, j = top / 5;
     return 1000 - sheet[i > 40 ? 40 : i][j > 25 ? 25 : j];
 }
@@ -238,7 +250,25 @@ static int shoot(Cards hand, Cards left, int n, int top) {
     return lowest(safe ? safe : hand);
 }
 
+#include "card_table.h"
+/* Expert v9: every seat plays by the card table instead of the plain rules, but where the jack of diamonds scores. */
+static short card_table[CELLS];
+static int by_table;
+
+static int from_table(int player, Cards left, Cards trick, int n, int top, int winner, const int *taken) {
+    Seen v;
+    see(&v, hand_of[player] & left, left, trick, n, top, winner, player, taken);
+    int best = -1, most = 0, x[9];
+    for (Cards of = v.legal; of; of &= of - 1) {
+        int c = LOW(of), count = cells(&v, c, x), sum = 0;
+        for (int i = 0; i < count; i++) sum += card_table[x[i]];
+        if (best < 0 || sum > most) most = sum, best = c;
+    }
+    return best;
+}
+
 static int plain(int player, Cards left, Cards trick, int n, int top, int winner, const int *taken) {
+    if (by_table && !jack) return from_table(player, left, trick, n, top, winner, taken);
     Cards hand = hand_of[player] & left;
     int owner = owner_of(taken), moon = owner < 4 && owner != player && taken[owner] >= weight[MOON_POINTS];
     if (((shooter && player == shooter) || (aiming && !player)) && (owner == NOBODY || owner == player))
@@ -365,17 +395,22 @@ static int weights_from(PyObject *from) {
 
 static PyObject *costs(PyObject *self, PyObject *args) {
     unsigned long long mine, seed, pinned[3];
-    PyObject *chances, *table_, *taken_, *cards_, *weights_, *scores_ = NULL;
+    PyObject *chances, *table_, *taken_, *cards_, *weights_, *scores_ = NULL, *prices_ = NULL;
     int need[3], table[4], taken[4], cards[13], leader, deals, exact;
-    suspect = shooter = aiming = moon_self = jack = 0, chance = 1000, holder = -1;
-    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|Oiiiiii", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
+    suspect = shooter = aiming = moon_self = jack = by_table = 0, chance = 1000, holder = -1;
+    if (!PyArg_ParseTuple(args, "KO(iii)(KKK)OiOOiiKO|OiiiiiiiO", &mine, &chances, &need[0], &need[1], &need[2], &pinned[0],
                           &pinned[1], &pinned[2], &table_, &leader, &taken_, &cards_, &deals, &exact, &seed, &weights_,
-                          &scores_, &suspect, &chance, &aiming, &moon_self, &jack, &holder))
+                          &scores_, &suspect, &chance, &aiming, &moon_self, &jack, &holder, &by_table, &prices_))
         return NULL;
     if (suspect < 0 || suspect > 3) suspect = 0;
     int laid = ints(table_, table, 3), count = ints(cards_, cards, 13);
     if (laid < 0 || count < 0 || ints(taken_, taken, 4) < 0 || !weights_from(weights_) || !scores_from(scores_))
         return NULL;
+    use_prices = prices_ && prices_ != Py_None;
+    if (use_prices && (!use_sheet || ints(prices_, prices, 6) != 6)) {
+        if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "six prices, with the four scores");
+        return NULL;
+    }
     PyObject *seq = PySequence_Fast(chances, "odds must be a sequence");
     if (!seq) return NULL;
     if (PySequence_Fast_GET_SIZE(seq) != 156) {
@@ -486,7 +521,7 @@ static PyObject *best_pass(PyObject *self, PyObject *args) {
     PyObject *tries_, *keep_, *weights_, *scores_ = NULL;
     static Cards passes[286];
     static long total[286];
-    suspect = shooter = aiming = moon_self = jack = 0;
+    suspect = shooter = aiming = moon_self = jack = by_table = use_prices = 0;
     if (!PyArg_ParseTuple(args, "KiOOKO|Oii", &mine, &places, &tries_, &keep_, &seed, &weights_, &scores_,
                           &moon_self, &jack)) return NULL;
     int stages = ints(tries_, tries, 8);
@@ -540,7 +575,17 @@ static PyObject *set_sheet(PyObject *self, PyObject *rows) {
     Py_RETURN_NONE;
 }
 
+static PyObject *set_card_table(PyObject *self, PyObject *numbers) {
+    int all[CELLS];
+    int n = ints(numbers, all, CELLS);
+    if (n >= 0 && n != CELLS) PyErr_SetString(PyExc_ValueError, "unexpected size of the card table");
+    if (n != CELLS) return NULL;
+    for (int i = 0; i < CELLS; i++) card_table[i] = (short)all[i];
+    Py_RETURN_NONE;
+}
+
 static PyMethodDef methods[] = {
+    {"set_card_table", set_card_table, METH_O, "set_card_table(numbers): the card table, its cells in order"},
     {"set_sheet", set_sheet, METH_O, "set_sheet(rows): the score sheet, 41 rows of 26 thousandths"},
     {"costs", costs, METH_VARARGS, "costs(...) -> my points to the end of the deal, summed over the deals, by card"},
     {"best_pass", best_pass, METH_VARARGS, "best_pass(...) -> the three cards to pass, as a mask"},

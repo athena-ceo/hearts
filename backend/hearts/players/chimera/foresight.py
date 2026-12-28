@@ -65,7 +65,7 @@ class Forecast:
 
 class ForesightSearch(BeliefSearch):
     """The same imagined deals as the referee's, each summed up as a Forecast."""
-    prices = FIXED  # set by the player at the start of a deal, where its rules set them (chimera-v8.rules)
+    prices = FIXED  # set by the player at the start of a deal, where its rules set them (score-prices.rules)
 
     def worth(self, view, taken, holder):
         """Moon -26 needs no case of its own: a shooter at -26 leaves the gaps that three others at +26 leave."""
