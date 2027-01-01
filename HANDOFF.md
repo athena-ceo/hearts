@@ -34,7 +34,10 @@ left, and the roadmap.** Details live in the linked docs; this file is the map.
   decision, networks only predict and assess, and a look-ahead (the "referee") vetoes a rule's card only past a margin.
   Success is two numbers: the share of cards chosen by rules a person can use at the table, and the strength given up.
   "Asking the network for its favourite card" is ruled out. Design and decisions: `docs/design/CHIMERA.md`.
-- **State (2026-12-26):** `chimera-v8` is the best: v7 with prices that follow the score (14 rules) and the corrected
+- **State (2027-01-01):** `chimera-v9` is live, entered by Harley on 2027-01-01 (08:00 local, the arena's version 5): v8
+  whose last word is the chance of finishing first. +2.9 ± 1.2 first places in 100 over v8 at home; not seen at the arena
+  after 3,285 games (-1.4 ± 2.5, 2634 ± 50): compare again at 8,000 games (CHANGELOG 2026-12-31).
+- **Before (2026-12-26):** `chimera-v8`: v7 with prices that follow the score (14 rules) and the corrected
   look-ahead, +3.6 ± 1.2 first places in 100 over v7 (CHANGELOG 2026-12-26). `arena/out/chimera-v8.wasm` is live at
   the arena (its hash checked 2026-12-27), in place of `chimera-v7`. **Bar for a new upload** (Harley, 2026-12-22): stronger than the current
   Chimera in real games, explainable, ideally better than Graybeard.

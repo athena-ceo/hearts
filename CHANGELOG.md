@@ -4,6 +4,29 @@
 
 ## [Unreleased]
 
+### 2026-12-31
+
+- **Chimera v9: the last word goes to the chance of finishing first** (`make_bot("chimera-v9")`, `chimera-v9.rules`;
+  entered by Harley on 2027-01-01, the arena's version 5). v8's rules choose a card and may change it for a forecast, now
+  the card network's alone. Then the look-ahead imagines the hidden cards, each opponent playing as the arena's bot it most resembles (`RivalSearch`, from
+  Heartthrob), and two new rules change the card for a clearly better chance of finishing first: 2 points in 100, or 8% of
+  my chance when it began the deal below 22%. No network is asked for its favourite card.
+  - *Why:* Heartthrob v9 was 8.0 ± 1.2 first places in 100 above v8, nearly all in the play of the cards. Its forecasts alone
+    or its judgement alone gave Chimera little; the two together gave +3.9 ± 1.1, at twice the arena's allowance.
+  - *Measured over v8, whole games, same deals and seats, with copies of the arena's bots (95%):* +2.9 ± 1.2 first places in
+    100 on 10,000 games not used to choose it (49.7% against 46.8%), after +2.1 ± 1.2 on the 10,000 used to choose among four
+    versions. Moon -26 to 50: +5.2 ± 2.1 (3,000 games). In Omnibus it plays v8's way.
+  - *At the arena (2027-01-01, 3,285 games):* 5th at 2634 ± 50, no forfeit; v8 ended at 2614. Against the same opponents as
+    v8, -1.4 ± 2.5 first places in 100: the gain at home doesn't show so far. The opponents at home are copies v9 recognises.
+  - *Two more rules tried and dropped* (when to lead spades, by where the leader sits): -0.1 ± 0.3 and -0.1 ± 0.4 on 10,000
+    games.
+  - *Tried and left out:* two look-aheads at half the allowance (-2.4 ± 1.2); one set of imagined deals read both ways
+    (+1.6 ± 1.2), also with half the margins (+1.7 ± 1.2); the plain rules without v8's forecasts, two full look-aheads
+    being too costly (-0.6 ± 1.2).
+  - *Arena program:* 15,688,985 bytes; no forfeit in 12 games (24 seats) on the arena's runner, at most 83% of the start-up
+    allowance, 75% of a decision's and 82% of a deal's. `arena/check.py`: the same cards as at home in Standard, Omnibus
+    and Moon -26 to 50.
+
 ### 2026-12-28
 
 - **Graybeard v6 forfeited 2 of its first 4,964 arena games: the search of the last tricks now stops in time** (parameter

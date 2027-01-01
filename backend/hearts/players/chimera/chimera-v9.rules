@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Athena Decision Systems SAS.
+#
+# Chimera v9 (2026-12-31): the last word goes to the chance of finishing first, the only thing the arena counts.
+# v8's rules choose a card, and may change it for what the card network expects (costs.py).  Then the look-ahead imagines
+# the hidden cards, each opponent playing as the arena's bot it most resembles so far (rivals.py), and says after each card
+# how often I finish the game first (Chimera.chances).  These rules change the card only for a clearly better chance.  No
+# network is asked for its favourite card.
+#
+# Against v8, whole games at a table of copies of three arena bots, on deals not used to choose it (10,000 games, 95%):
+# +2.9 +- 1.2 first places in 100.
+
+parameter WorthFirst: the chance of first place worth changing my card for = 2
+parameter FarBehind: the chance of first place below which I am far behind = 22
+parameter WorthFirstBehind: the share of my chance worth changing my card for when far behind = 8
+
+class last.word: the last word on the card, from the chance of finishing the game first
+
+rule last.word.first.place in last.word weight 100
+  reason "In the deals I imagine, this card leaves me a better chance of finishing first than my rules' card."
+  when
+    the chances of first place are known
+    my chance of first place before this deal is at least the chance of first place below which I am far behind
+    let the change be the card with the best chance of first place
+    the chance of first place gained by the change is above the chance of first place worth changing my card for
+  then play the change
+
+rule last.word.far.behind in last.word weight 90
+  reason "I am far behind and only first place counts: in the deals I imagine, this card leaves me a better chance of it than my rules' card."
+  when
+    the chances of first place are known
+    my chance of first place before this deal is below the chance of first place below which I am far behind
+    let the change be the card with the best chance of first place
+    the share of my chance gained by the change is above the share of my chance worth changing my card for when far behind
+  then play the change

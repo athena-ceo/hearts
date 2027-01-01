@@ -20,7 +20,7 @@ class Stub:
 
 def test_every_version_loads_and_v4_keeps_a_one_point_margin():
     for kind in ("chimera-v0", "chimera-v1", "chimera-v2", "chimera-v3", "chimera-v4", "chimera-v5", "chimera-v6",
-                 "chimera-v7", "chimera-v8"):
+                 "chimera-v7", "chimera-v8", "chimera-v9"):
         assert make_bot(kind).rules.rules
     assert RULES_CHIMERA_V4.parameters["OverruleMargin"] == 1.0
 
@@ -101,3 +101,54 @@ def test_the_opponents_points_count_by_their_place_in_the_score():
     assert search.worth(view, [0, 26, 0, 0], None).rival == 0  # a moon is priced on its own
     search.prices = FIXED
     assert search.worth(view, [5, 1, 8, 12], None).rival == 8
+
+
+# ---- the last word (v9)
+
+HAND = ["C2", "C3", "C4", "C5", "D2", "D3", "D4", "D5", "S2", "S3", "S4", "H2", "H3"]
+
+
+def last_word(scores, chances, settled="C9", variant=None):
+    """What v9's last word plays when the judge gives these chances."""
+    bot = make_bot("chimera-v9")
+    bot.give_hand(HAND, 1)
+    bot.pass_out({"direction": None, "scores": scores, "seat": 1, "variant": variant})
+    bot.view, bot.settled, bot._chances = {"scores": scores, "seat": 1}, settled, chances
+    rule, card = bot.session.first("last.word", "PlayCard")
+    assert not bot.rule_errors
+    return (rule.name, card) if rule else None
+
+
+@pytest.mark.parametrize("scores, gain, rule", [
+    ([10, 10, 10, 10], 0.019, None),
+    ([10, 10, 10, 10], 0.021, "last.word.first.place"),
+    ([85, 10, 40, 40], 0.021, "last.word.far.behind"),  # a small gain is a large share of a small chance
+    ([85, 10, 40, 40], 0.0, None),
+])
+def test_the_last_word_asks_for_a_clear_gain_and_for_less_when_far_behind(scores, gain, rule):
+    found = last_word(scores, {"C9": 0.10, "C2": 0.10 + gain})
+    assert found == (rule and (rule, "C2"))
+
+
+def test_the_last_word_is_silent_without_chances():
+    assert last_word([10, 10, 10, 10], {}) is None
+
+
+def test_v9_plays_as_v8_where_the_jack_scores_and_by_the_network_forecast_alone_elsewhere():
+    bot = make_bot("chimera-v9")
+    for variant, judges, opening in ((None, True, 13), ({"moon": "adds", "jack": -10}, False, 2),
+                                     ({"moon": "1986", "jack": 0}, True, 13)):
+        bot.give_hand(HAND, 1)
+        bot.pass_out({"direction": None, "scores": [0, 0, 0, 0], "seat": 1, "variant": variant})
+        assert (bot.judges(), bot.search.opening) == (judges, opening)
+    assert make_bot("chimera-v8").search.opening == 2
+
+
+@pytest.mark.parametrize("rules", ["std-1", "omnibus"])
+def test_v9_plays_whole_deals_and_learns_who_sits_where(rules):
+    me = make_bot("chimera-v9")
+    for search in (me.search, me.judge):
+        search.per_move, search.per_deal = 60, 300
+    play_game([me] + [make_bot("expert") for _ in range(3)], Game(seed=3, rules=rules), deals=2)
+    assert not me.rule_errors
+    assert set(me.judge.likely) == ({2, 3, 4} if rules == "std-1" else set())

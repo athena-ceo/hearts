@@ -20,6 +20,7 @@ from ..expert.vocabulary import VOCABULARY
 from .costs import after_each_pass
 from .foresight import FIXED, ForesightSearch, Prices, SteadySearch
 from ..network import Network, shared_weights
+from ..rivals import RivalSearch
 from ..search import distinct
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +41,8 @@ RULES_CHIMERA_V6 = load_text(pkgutil.get_data(__package__, "chimera-v6.rules").d
 RULES_CHIMERA_V7 = load_text(pkgutil.get_data(__package__, "chimera-v7.rules").decode(), VOCABULARY, RULES_CHIMERA_V6,
                              failure=RuleError, path=HERE / "chimera-v7.rules")
 RULES_CHIMERA_V8 = with_score_prices(RULES_CHIMERA_V7)
+RULES_CHIMERA_V9 = load_text(pkgutil.get_data(__package__, "chimera-v9.rules").decode(), VOCABULARY, RULES_CHIMERA_V8,
+                             failure=RuleError, path=HERE / "chimera-v9.rules")
 
 
 def outlook_search(kind=BeliefSearch, first_trick=2):
@@ -52,13 +55,24 @@ def outlook_search(kind=BeliefSearch, first_trick=2):
                 keep_first=True)
 
 
+def first_place_search():
+    """Heartthrob v9's look-ahead, as Chimera v9's second adviser: the chance of finishing first after each card, each
+    opponent imagined as the arena's bot it plays most like."""
+    return outlook_search(RivalSearch)
+
+
 class Chimera(Expert):
     kind = "chimera"
     label = "Chimera: rules deciding, networks advising"
 
-    def __init__(self, name=None, rules=None, trace=None, search=None, omnibus=None):
+    def __init__(self, name=None, rules=None, trace=None, search=None, omnibus=None, judge=None):
         super().__init__(name or "Chimera", rules or RULES_CHIMERA_V0, trace, omnibus)
         self.search = search or outlook_search()
+        self.judge = judge          # what tells the chance of finishing first after each card, for the last word
+        self.files = judge.files if judge else ()  # the networks it reads at its first deal (arena/build.py)
+        self._opening = getattr(self.search, "opening", None)
+        self._chances = None
+        self.settled = None         # the card the rules settled on, forecasts read, before the last word
         self.view = None
         self._outlook = None
         self._hands = None
@@ -70,13 +84,38 @@ class Chimera(Expert):
         if isinstance(self.search, ForesightSearch):
             found = self.score_prices()
             self.search.prices = Prices(found[0], found[1], 1, found[2]) if found else FIXED
+        if self.judge:
+            # The arena's allowance pays for one set of imagined deals.  They go to the judge, and the forecasts are the
+            # card network's alone.  Where the jack of diamonds scores, the judge's networks don't know it: v8's way.
+            self.search.opening = 13 if self.judges() else self._opening
+
+    def judges(self):
+        return self.judge is not None and self.judge.by_standard({"variant": self.variant})
+
+    # ---- the judge learns who sits where from each finished deal
+
+    def give_hand(self, hand, seat):
+        super().give_hand(hand, seat)
+        if self.judge:
+            self.judge.give_hand(list(hand), seat)
+
+    def trick(self, trick):
+        super().trick(trick)
+        if self.judge:
+            self.judge.trick(trick)
 
     def pass_out(self, view, replaying=False):
+        cards = self._pass_out(view, replaying)
+        if self.judge and "seat" in view:  # not on a deal whose table sent no PassOut
+            self.judge.start = view, list(cards)
+        return cards
+
+    def _pass_out(self, view, replaying):
         """The passing rules choose first.  Then the rules of class outlook.pass may prefer another pass, from what each
         hand I could keep is expected to cost.  The networks know nothing of the jack of diamonds: a pass that gives a
         card the passing rules keep back for it (omnibus.rules) isn't considered."""
         self.kept_back = []
-        cards = super().pass_out(view, replaying)
+        cards = Expert.pass_out(self, view, replaying)
         if not cards or replaying or not isinstance(self.search, SteadySearch):
             return cards
         self.rules_pass = tuple(sorted(cards, key=INDEX.get))
@@ -117,6 +156,23 @@ class Chimera(Expert):
                             for card in view["legal"]}
                     self._outlook = {card: rated[twin[card]] for card in view["legal"] if twin[card] in rated}
         return self._outlook
+
+    def chances(self):
+        """{card: the chance of finishing first after playing it}, for the settled card and those the judge compared with it;
+        empty when there is nothing to judge."""
+        if self._chances is None:
+            self._chances = {}
+            view = self.view
+            first, last = self.judge.tricks
+            if len(view["legal"]) > 1 and first <= len(view.get("history") or []) < last:
+                candidates = distinct([self.settled] + [c for c in view["legal"] if c != self.settled], view)
+                found = self.judge.evaluate(view, candidates) if len(candidates) > 1 else None
+                self._chances = found[0] if found else {}
+        return self._chances
+
+    def standing(self):
+        """My chance of finishing first as the scores stand, before this deal."""
+        return self.judge.chance(self.view.get("scores") or [0, 0, 0, 0], self.view["seat"])
 
     def hands(self):
         """The Hands adviser: {card: (chance with left, across, right)} for every card I can't see, from the belief
@@ -186,8 +242,11 @@ class Chimera(Expert):
         return [t / deals for t in totals]
 
     def play(self, view):
-        self.view, self._outlook, self._hands = view, None, None
+        self.view, self._outlook, self._hands, self._chances = view, None, None, None
         card = super().play(view)
+        if self._chances:
+            self.thought = Thought(text=self.thought.text, rule=self.thought.rule,
+                                   shares={c: round(v, 3) for c, v in self._chances.items()})
         if self._outlook and not isinstance(self.search, ForesightSearch):
             self.thought = Thought(text=self.thought.text, rule=self.thought.rule,
                                    shares={c: round(v, 3) for c, v in self._outlook.items()})
@@ -197,7 +256,13 @@ class Chimera(Expert):
         rule, card = super()._choose(leader, trick_cards, hearts_broken, first_trick)
         self.chosen, self.chosen_rule = card, rule.name if rule else None
         advised, value = self.session.first("outlook.play", "PlayCard")
-        return (advised, value) if advised else (rule, card)
+        if advised:
+            rule, card = advised, value
+        if not self.judges():
+            return rule, card
+        self.settled = card
+        last, better = self.session.first("last.word", "PlayCard")
+        return (last, better) if last else (rule, card)
 
     def decide(self, view):
         raise NotImplementedError("Chimera plays only in order, from the start of the deal")

@@ -2,7 +2,7 @@
 """The players, each answering the six messages of the 1986 protocol.  See base.py."""
 from .base import Player, Thought
 from .belief import BeliefSearch, shared_belief
-from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES_CHIMERA_V4, RULES_CHIMERA_V5, RULES_CHIMERA_V6, RULES_CHIMERA_V7, RULES_CHIMERA_V8, Chimera, ForesightSearch, SteadySearch, outlook_search
+from .chimera import RULES_CHIMERA_V1, RULES_CHIMERA_V2, RULES_CHIMERA_V3, RULES_CHIMERA_V4, RULES_CHIMERA_V5, RULES_CHIMERA_V6, RULES_CHIMERA_V7, RULES_CHIMERA_V8, RULES_CHIMERA_V9, Chimera, ForesightSearch, SteadySearch, first_place_search, outlook_search
 from .clown import Clown
 from .conservative import Conservative
 from .expert import RULES_V2, RULES_V3, RULES_V4, RULES_V5, RULES_V6, RULES_V7, RULES_V9, Expert, with_omnibus
@@ -36,6 +36,10 @@ EXPERIMENTS = {"chimera-v0": lambda name: Chimera(name or "Chimera v0"),
                "chimera-v8": lambda name: Chimera(name or "Chimera v8", rules=RULES_CHIMERA_V8,
                                                   omnibus=with_omnibus(RULES_CHIMERA_V8),
                                                   search=outlook_search(SteadySearch, first_trick=0)),
+               "chimera-v9": lambda name: Chimera(name or "Chimera v9", rules=RULES_CHIMERA_V9,
+                                                  omnibus=with_omnibus(RULES_CHIMERA_V9),
+                                                  search=outlook_search(SteadySearch, first_trick=0),
+                                                  judge=first_place_search()),
                "chimera-v5-omnibus": lambda name: Chimera(name or "Chimera v5, ready for Omnibus", rules=RULES_CHIMERA_V5,
                                                           omnibus=with_omnibus(RULES_CHIMERA_V5)),
                "expert-v2": lambda name: Expert(name or "Expert v2", rules=RULES_V2),
